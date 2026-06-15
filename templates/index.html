@@ -1,0 +1,1160 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Africa Flight Aggregator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Fira+Code:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:      #f1f5f9;
+  --bg2:     #ffffff;
+  --bg3:     #f8fafc;
+  --bg4:     #f1f5f9;
+  --bg5:     #e2e8f0;
+  --border:  #e2e8f0;
+  --border2: #cbd5e1;
+  --text:    #0f172a;
+  --text2:   #64748b;
+  --text3:   #94a3b8;
+  --blue:    #3b82f6;
+  --blue-l:  #2563eb;
+  --blue-d:  #dbeafe;
+  --green:   #16a34a;
+  --green-d: #dcfce7;
+  --amber:   #d97706;
+  --amber-d: #fef3c7;
+  --red:     #dc2626;
+  --red-d:   #fee2e2;
+  --radius:  8px;
+  --radius-lg: 12px;
+  --mono:    'Fira Code', 'Courier New', monospace;
+  --sans:    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --shadow:  0 4px 24px rgba(0,0,0,.08);
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.6;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── TOPBAR ── */
+.topbar {
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  padding: 0 20px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: sticky;
+  top: 0;
+  z-index: 200;
+  box-shadow: 0 1px 0 var(--border);
+}
+.logo {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--blue-l);
+  letter-spacing: -0.5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.logo-sub {
+  color: var(--text3);
+  font-weight: 400;
+  font-size: 11px;
+  margin-left: 2px;
+  display: none;
+}
+@media (min-width: 700px) { .logo-sub { display: inline; } }
+.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.menu-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; border-radius: 6px;
+  border: 1px solid var(--border); background: transparent;
+  color: var(--text2); cursor: pointer; transition: all .15s; flex-shrink: 0;
+}
+.menu-btn:hover { background: var(--bg3); color: var(--text); }
+@media (min-width: 900px) { .menu-btn { display: none; } }
+
+/* ── STATUS DOT ── */
+.pulse-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--text3); transition: background .3s; flex-shrink: 0;
+}
+.pulse-dot.on { background: var(--blue-l); animation: pulse 2s ease-in-out infinite; }
+@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(.85)} }
+
+/* ── LAYOUT ── */
+.shell { display: flex; min-height: calc(100vh - 56px); position: relative; }
+.overlay {
+  display: none; position: fixed; inset: 0;
+  background: rgba(0,0,0,.75); z-index: 150;
+}
+.overlay.open { display: block; }
+
+/* ── SIDEBAR ── */
+.sidebar {
+  width: 272px;
+  background: var(--bg2);
+  border-right: 1px solid var(--border);
+  padding: 18px;
+  overflow-y: auto;
+  flex-shrink: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+@media (max-width: 899px) {
+  .sidebar {
+    position: fixed;
+    top: 56px; left: 0; bottom: 0;
+    z-index: 160;
+    transform: translateX(-100%);
+    width: 300px;
+    transition: transform .25s cubic-bezier(.4,0,.2,1);
+    box-shadow: 4px 0 40px rgba(0,0,0,.8);
+  }
+  .sidebar.open { transform: translateX(0); }
+}
+@media (min-width: 900px) {
+  .sidebar { position: sticky; top: 56px; max-height: calc(100vh - 56px); }
+}
+.main { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+
+/* ── SECTION TITLE ── */
+.section-title {
+  font-size: 10px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 1.2px; color: var(--text3); margin-bottom: 10px;
+}
+
+/* ── TABS ── */
+.tab-bar {
+  display: flex; background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  padding: 0 16px; overflow-x: auto;
+  scrollbar-width: none; flex-shrink: 0;
+}
+.tab-bar::-webkit-scrollbar { display: none; }
+.tab {
+  padding: 13px 14px; cursor: pointer; color: var(--text2);
+  border-bottom: 2px solid transparent; font-size: 13px; font-weight: 500;
+  white-space: nowrap; transition: color .15s, border-color .15s;
+  display: flex; align-items: center; gap: 6px;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--blue-l); border-bottom-color: var(--blue); }
+.tab-pane { display: none; padding: 20px; overflow-y: auto; flex: 1; }
+.tab-pane.active { display: block; }
+
+/* ── CARDS ── */
+.card {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 16px; margin-bottom: 12px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.05);
+}
+.card-title {
+  font-size: 10px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 1.2px; color: var(--text3); margin-bottom: 14px;
+}
+
+/* ── STATS ── */
+.stats-row {
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+@media (max-width: 480px) { .stats-row { grid-template-columns: repeat(2, 1fr); } }
+.stat {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 12px 14px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.05);
+}
+.stat-val { font-size: 22px; font-weight: 800; color: var(--blue-l); font-variant-numeric: tabular-nums; }
+.stat-lbl { font-size: 10px; color: var(--text3); text-transform: uppercase; letter-spacing: .8px; margin-top: 2px; }
+
+/* ── FORM ── */
+.fgroup { margin-bottom: 10px; }
+.flabel { display: block; font-size: 11px; color: var(--text2); margin-bottom: 4px; font-weight: 600; letter-spacing: .3px; }
+.finput, .fselect {
+  width: 100%; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 6px; color: var(--text); padding: 9px 12px; font-size: 13px;
+  font-family: var(--sans); outline: none; transition: border-color .15s, background .15s;
+  -webkit-appearance: none; appearance: none; min-height: 44px;
+}
+.fselect {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23888' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center;
+  padding-right: 32px; cursor: pointer;
+}
+.finput:focus, .fselect:focus { border-color: var(--blue); background: var(--bg4); box-shadow: 0 0 0 3px rgba(59,130,246,.15); }
+.finput::placeholder { color: var(--text3); }
+.frow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.frow3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+@media (max-width: 460px) { .frow3 { grid-template-columns: 1fr 1fr; } }
+
+/* ── AUTOCOMPLETE ── */
+.ac-wrap { position: relative; }
+.ac-dropdown {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 300;
+  background: var(--bg4); border: 1px solid var(--border2);
+  border-radius: var(--radius); max-height: 220px; overflow-y: auto;
+  display: none; box-shadow: var(--shadow); scrollbar-width: thin;
+}
+.ac-item { padding: 10px 12px; cursor: pointer; border-bottom: 1px solid var(--border); transition: background .1s; }
+.ac-item:last-child { border-bottom: none; }
+.ac-item:hover { background: var(--bg5); }
+.ac-code { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--blue-l); margin-right: 8px; }
+.ac-name { font-size: 12px; color: var(--text); }
+.ac-country { font-size: 11px; color: var(--text2); float: right; }
+
+/* ── AIRLINE GRID ── */
+.airline-grid {
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px;
+  max-height: 260px; overflow-y: auto;
+  scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+}
+.airline-chip {
+  display: flex; align-items: center; gap: 7px; padding: 8px 10px;
+  border-radius: 6px; border: 1px solid var(--border); cursor: pointer;
+  background: var(--bg3); transition: border-color .15s, background .15s;
+  user-select: none; min-height: 44px;
+}
+.airline-chip:hover { background: var(--bg4); }
+.airline-chip.selected { border-color: var(--blue); background: var(--blue-d); }
+.airline-chip .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.airline-chip .acode { font-family: var(--mono); font-size: 10px; font-weight: 700; color: var(--text2); }
+.airline-chip .aname { font-size: 11px; color: var(--text); flex: 1; line-height: 1.2; }
+.airline-chip.selected .aname { color: var(--blue-l); }
+.airline-chip.selected .acode { color: var(--blue-l); }
+.airline-region-title {
+  grid-column: 1/-1; font-size: 10px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .8px; color: var(--text3); padding: 8px 2px 4px;
+  border-top: 1px solid var(--border); margin-top: 4px;
+}
+
+/* ── TOGGLE ── */
+.toggle-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; gap: 8px; }
+.toggle-label { font-size: 13px; color: var(--text); flex: 1; }
+.toggle { position: relative; width: 40px; height: 22px; flex-shrink: 0; }
+.toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
+.tslider {
+  position: absolute; inset: 0; background: var(--bg3);
+  border: 1px solid var(--border2); border-radius: 22px;
+  cursor: pointer; transition: background .2s, border-color .2s;
+}
+.tslider::before {
+  content: ""; position: absolute; width: 16px; height: 16px;
+  border-radius: 50%; background: var(--text3);
+  top: 2px; left: 2px; transition: transform .2s, background .2s;
+}
+.toggle input:checked + .tslider { background: var(--blue); border-color: var(--blue); }
+.toggle input:checked + .tslider::before { background: #fff; transform: translateX(18px); }
+
+/* ── BUTTONS ── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 6px; padding: 9px 16px; border-radius: 6px; border: none;
+  font-size: 13px; font-weight: 600; font-family: var(--sans);
+  cursor: pointer; transition: opacity .15s, transform .1s, background .15s;
+  white-space: nowrap; min-height: 38px;
+}
+.btn:hover { opacity: .85; }
+.btn:active { transform: scale(.97); }
+.btn:disabled { opacity: .3; cursor: not-allowed; transform: none; }
+.btn-primary, .btn-gold { background: var(--blue); color: #fff; }
+.btn-green { background: var(--green); color: #000; }
+.btn-red { background: var(--red-d); color: var(--red); border: 1px solid rgba(220,38,38,.25); }
+.btn-ghost { background: transparent; color: var(--text2); border: 1px solid var(--border); }
+.btn-ghost:hover { background: var(--bg3); color: var(--text); opacity: 1; }
+.btn-sm { padding: 6px 12px; font-size: 12px; min-height: 32px; }
+.btn-full { width: 100%; }
+
+/* ── SCHED BAR ── */
+.sched-bar {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--bg3); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 11px 14px; margin-bottom: 14px;
+}
+.sched-info { flex: 1; min-width: 0; }
+.sched-status { font-size: 13px; font-weight: 700; }
+.sched-next { font-size: 11px; color: var(--text2); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── WATCH CARDS ── */
+.watch-card {
+  background: var(--bg3); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 11px 13px; margin-bottom: 7px;
+  display: flex; align-items: center; gap: 10px; transition: border-color .15s;
+}
+.watch-card:hover { border-color: var(--border2); }
+.watch-route { font-size: 13px; font-weight: 700; font-family: var(--mono); }
+.watch-meta { font-size: 11px; color: var(--text2); margin-top: 2px; }
+.watch-price { color: var(--amber); font-weight: 700; font-size: 13px; white-space: nowrap; flex-shrink: 0; margin-left: auto; }
+
+/* ── RESULTS TABLE ── */
+.rtable-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.rtable { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rtable th {
+  text-align: left; padding: 10px 12px; font-size: 10px;
+  text-transform: uppercase; letter-spacing: .8px; color: var(--text3);
+  border-bottom: 1px solid var(--border); white-space: nowrap; font-weight: 700;
+}
+.rtable td { padding: 11px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.rtable tr:last-child td { border-bottom: none; }
+.rtable tbody tr { transition: background .1s; }
+.rtable tbody tr:hover td { background: var(--bg3); }
+.price-tag { font-size: 14px; font-weight: 800; color: var(--green); font-variant-numeric: tabular-nums; }
+.price-xaf { font-size: 13px; font-weight: 600; color: var(--text2); font-variant-numeric: tabular-nums; }
+.price-pax { font-size: 10px; color: var(--text3); display: block; margin-top: 1px; }
+.airline-badge {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px;
+  border-radius: 20px; font-size: 11px; font-weight: 600;
+  background: var(--bg4); border: 1px solid var(--border); white-space: nowrap;
+}
+.airline-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+.stop-badge { padding: 3px 8px; border-radius: 20px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.stop-0 { background: var(--green-d); color: var(--green); border: 1px solid rgba(22,163,74,.2); }
+.stop-1 { background: var(--amber-d); color: var(--amber); border: 1px solid rgba(217,119,6,.2); }
+.stop-2 { background: var(--red-d); color: var(--red); border: 1px solid rgba(220,38,38,.2); }
+.cabin-eco { color: var(--text2); font-size: 12px; }
+.cabin-biz { color: var(--blue-l); font-size: 12px; font-weight: 600; }
+.time-cell { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+.route-cell { font-family: var(--mono); font-weight: 700; white-space: nowrap; }
+.arrow-sep { color: var(--text3); margin: 0 3px; }
+
+/* ── LOG CONSOLE ── */
+.log-box {
+  background: #0f172a; border: 1px solid var(--border2); border-radius: var(--radius);
+  height: 400px; overflow-y: auto; padding: 14px;
+  font-family: var(--mono); font-size: 12px;
+  scrollbar-width: thin; scrollbar-color: #334155 transparent;
+}
+.lline { padding: 1px 0; line-height: 1.7; }
+.lts { color: #475569; margin-right: 8px; font-size: 11px; }
+.lINFO .lmsg { color: #7dd3fc; }
+.lWARNING .lmsg { color: #fbbf24; }
+.lERROR .lmsg { color: #f87171; }
+.lPING .lmsg { color: #0f172a; }
+
+/* ── DIVIDER ── */
+.div { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
+
+/* ── TOAST ── */
+#toast {
+  position: fixed; bottom: 20px; right: 20px; background: var(--bg3);
+  border: 1px solid var(--border2); border-radius: var(--radius);
+  padding: 11px 16px; font-size: 13px; opacity: 0; transform: translateY(8px);
+  transition: opacity .2s, transform .2s; pointer-events: none;
+  z-index: 9999; max-width: 300px; box-shadow: var(--shadow);
+}
+#toast.show { opacity: 1; transform: translateY(0); }
+#toast.ok { border-left: 3px solid var(--green); }
+#toast.err { border-left: 3px solid var(--red); }
+
+/* ── EMPTY STATE ── */
+.empty { text-align: center; padding: 48px 24px; color: var(--text2); }
+.empty-icon { margin-bottom: 12px; opacity: .35; }
+.empty-text { font-size: 14px; }
+
+/* ── MODAL ── */
+.modal-overlay {
+  display: none; position: fixed; inset: 0;
+  background: rgba(0,0,0,.82); z-index: 500;
+  align-items: center; justify-content: center; padding: 16px;
+}
+.modal-overlay.open { display: flex; }
+.modal-box {
+  background: var(--bg2); border: 1px solid var(--border2);
+  border-radius: var(--radius-lg); padding: 22px;
+  width: 100%; max-width: 460px; box-shadow: var(--shadow);
+  animation: modalIn .15s ease-out;
+}
+@keyframes modalIn { from{opacity:0;transform:scale(.97) translateY(8px)} to{opacity:1;transform:scale(1) translateY(0)} }
+.modal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+.modal-title { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+
+/* ── FILTER BAR ── */
+.results-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; gap: 12px; flex-wrap: wrap; }
+.filter-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.filter-input { min-height: 34px; padding: 6px 10px; font-size: 12px; }
+
+/* ── REDUCED MOTION ── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+/* ── SCROLLBARS ── */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+/* ── FOCUS ── */
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<div class="topbar">
+  <button class="menu-btn" onclick="toggleSidebar()" aria-label="Menu">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+      <line x1="1" y1="4" x2="15" y2="4"/><line x1="1" y1="8" x2="15" y2="8"/><line x1="1" y1="12" x2="15" y2="12"/>
+    </svg>
+  </button>
+  <div class="logo">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 00-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+    </svg>
+    AfricaFlights
+    <span class="logo-sub">Agregateur multi-compagnies africaines</span>
+  </div>
+  <div class="topbar-right">
+    <div class="pulse-dot {% if scheduler_running %}on{% endif %}" id="topDot" title="Scheduler"></div>
+    <button class="btn btn-primary btn-sm" onclick="openSearchModal()">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+      Recherche
+    </button>
+    <a href="/logout" class="btn btn-ghost btn-sm" style="text-decoration:none" title="Deconnexion">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16,17 21,12 16,7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+    </a>
+  </div>
+</div>
+
+<div class="overlay" id="overlay" onclick="toggleSidebar()"></div>
+
+<div class="shell">
+
+<!-- SIDEBAR -->
+<div class="sidebar" id="sidebar">
+
+  <div class="section-title">Planificateur</div>
+  <div class="sched-bar">
+    <div class="pulse-dot {% if scheduler_running %}on{% endif %}" id="schedDot"></div>
+    <div class="sched-info">
+      <div class="sched-status" id="schedStatus">{% if scheduler_running %}Actif{% else %}Arrete{% endif %}</div>
+      <div class="sched-next" id="schedNext">{% if scheduler_running %}Prochain : {{ next_run }}{% else %}Non planifie{% endif %}</div>
+    </div>
+    <button class="btn btn-ghost btn-sm" id="btnStart" onclick="startSched()" {% if scheduler_running %}style="display:none"{% endif %} aria-label="Demarrer">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
+    </button>
+    <button class="btn btn-red btn-sm" id="btnStop" onclick="stopSched()" {% if not scheduler_running %}style="display:none"{% endif %} aria-label="Arreter">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+    </button>
+  </div>
+
+  <div class="section-title">Surveillances actives <span style="color:var(--text3)" id="watchCount">({{ watches|length }})</span></div>
+  <div id="watchList">
+    {% for w in watches %}
+    <div class="watch-card" id="watch-{{ w.id }}">
+      <div style="flex:1;min-width:0">
+        <div class="watch-route">{{ w.origin }} &#8594; {{ w.destination }}</div>
+        <div class="watch-meta">{{ w.departure_date }} &middot; {{ w.cabin_class }} &middot; {{ w.adults }}pax</div>
+      </div>
+      {% if w.price_threshold %}<div class="watch-price">&lt;{{ w.price_threshold|int }}$</div>{% endif %}
+      <button class="btn btn-red btn-sm" onclick="deleteWatch({{ w.id }})" aria-label="Supprimer">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    {% else %}
+    <div style="color:var(--text3);font-size:12px;text-align:center;padding:20px 0;line-height:2">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" style="opacity:.4;display:block;margin:0 auto 6px"><path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+      Aucune surveillance
+    </div>
+    {% endfor %}
+  </div>
+
+  <hr class="div">
+
+  <div class="section-title">Alertes</div>
+  <div class="toggle-row">
+    <span class="toggle-label">Email</span>
+    <label class="toggle"><input type="checkbox" id="emailOn" {% if cfg.email.enabled %}checked{% endif %} onchange="toggleSection('emailFields',this.checked)"><span class="tslider"></span></label>
+  </div>
+  <div id="emailFields" style="opacity:{% if cfg.email.enabled %}1{% else %}0.4{% endif %};pointer-events:{% if cfg.email.enabled %}auto{% else %}none{% endif %};transition:opacity .2s">
+    <div class="fgroup"><label class="flabel">Expediteur Gmail</label><input class="finput" id="cfgEmailSender" value="{{ cfg.email.sender }}" placeholder="vous@gmail.com"></div>
+    <div class="fgroup"><label class="flabel">Mot de passe app</label><input class="finput" id="cfgEmailPass" type="password" value="{{ cfg.email.password }}"></div>
+    <div class="fgroup"><label class="flabel">Destinataire</label><input class="finput" id="cfgEmailRecip" value="{{ cfg.email.recipient }}" placeholder="dest@gmail.com"></div>
+  </div>
+  <div class="toggle-row" style="margin-top:6px">
+    <span class="toggle-label">Telegram</span>
+    <label class="toggle"><input type="checkbox" id="tgOn" {% if cfg.telegram.enabled %}checked{% endif %} onchange="toggleSection('tgFields',this.checked)"><span class="tslider"></span></label>
+  </div>
+  <div id="tgFields" style="opacity:{% if cfg.telegram.enabled %}1{% else %}0.4{% endif %};pointer-events:{% if cfg.telegram.enabled %}auto{% else %}none{% endif %};transition:opacity .2s">
+    <div class="fgroup"><label class="flabel">Bot Token</label><input class="finput" id="cfgTgToken" value="{{ cfg.telegram.bot_token }}" placeholder="123:ABC..."></div>
+    <div class="fgroup"><label class="flabel">Chat ID</label><input class="finput" id="cfgTgChat" value="{{ cfg.telegram.chat_id }}"></div>
+  </div>
+
+  <hr class="div">
+  <div class="fgroup">
+    <label class="flabel">Intervalle scheduler</label>
+    <select class="fselect" id="cfgInterval">
+      {% for h, lbl in [(1,'1h'),(2,'2h'),(4,'4h'),(6,'6h'),(12,'12h'),(24,'24h')] %}
+      <option value="{{ h }}" {% if cfg.scheduler_interval_hours == h %}selected{% endif %}>Toutes les {{ lbl }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button class="btn btn-primary btn-full" onclick="saveConfig()">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="20,6 9,17 4,12"/></svg>
+    Sauvegarder
+  </button>
+
+</div>
+
+<!-- MAIN -->
+<div class="main">
+
+  <div class="stats-row">
+    <div class="stat"><div class="stat-val" id="sTotal">{{ stats.total_results }}</div><div class="stat-lbl">Vols trouves</div></div>
+    <div class="stat"><div class="stat-val" id="sSearches">{{ stats.total_searches }}</div><div class="stat-lbl">Recherches</div></div>
+    <div class="stat"><div class="stat-val" id="sAirlines">{{ stats.airlines_seen }}</div><div class="stat-lbl">Compagnies</div></div>
+  </div>
+
+  <div class="tab-bar" role="tablist">
+    <div class="tab active" onclick="switchTab('results')" role="tab">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/></svg>
+      Resultats
+    </div>
+    <div class="tab" onclick="switchTab('search')" role="tab">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+      Recherche
+    </div>
+    <div class="tab" onclick="switchTab('watches')" role="tab">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6 6 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+      Surveillances
+    </div>
+    <div class="tab" onclick="switchTab('logs')" role="tab">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="4,17 10,11 4,5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+      Console
+    </div>
+  </div>
+
+  <!-- TAB RESULTATS -->
+  <div class="tab-pane active" id="tab-results">
+    <div class="results-header">
+      <div>
+        <div style="font-weight:700;font-size:15px">Derniers resultats</div>
+        <div style="color:var(--text2);font-size:12px;margin-top:2px" id="resultCount"></div>
+      </div>
+      <div class="filter-bar">
+        <div class="ac-wrap">
+          <input class="finput filter-input" style="width:130px" id="filterOrigin" placeholder="Depart..." oninput="filterAcSearch(this,'acFOrigin','hidFOrigin')" autocomplete="off">
+          <input type="hidden" id="hidFOrigin">
+          <div class="ac-dropdown" id="acFOrigin"></div>
+        </div>
+        <div class="ac-wrap">
+          <input class="finput filter-input" style="width:130px" id="filterDest" placeholder="Destination..." oninput="filterAcSearch(this,'acFDest','hidFDest')" autocomplete="off">
+          <input type="hidden" id="hidFDest">
+          <div class="ac-dropdown" id="acFDest"></div>
+        </div>
+        <select class="fselect filter-input" style="width:148px" id="filterAirline" onchange="applyFilters()">
+          <option value="">Toutes compagnies</option>
+          {% for a in airlines %}{% if a.active %}<option value="{{ a.code }}">{{ a.name }}</option>{% endif %}{% endfor %}
+        </select>
+        <select class="fselect filter-input" style="width:110px" id="filterStops" onchange="applyFilters()">
+          <option value="">Escales</option>
+          <option value="0">Direct</option>
+          <option value="1">Max 1</option>
+          <option value="2">Max 2</option>
+        </select>
+        <select class="fselect filter-input" style="width:110px" id="filterCabin" onchange="applyFilters()">
+          <option value="">Classe</option>
+          <option value="economy">Eco</option>
+          <option value="business">Business</option>
+          <option value="first">Premiere</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" onclick="loadResults()" aria-label="Rafraichir">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="23,4 23,10 17,10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="rtable-wrap">
+      <table class="rtable">
+        <thead>
+          <tr>
+            <th>Route</th><th>Compagnie</th><th>Date</th><th>Horaires</th>
+            <th>Duree</th><th>Escales</th><th>Classe</th><th>USD</th><th>XAF</th><th>Scanne</th>
+          </tr>
+        </thead>
+        <tbody id="resultsTbody">
+          <tr><td colspan="10"><div class="empty">
+            <div class="empty-icon"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 00-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg></div>
+            <div class="empty-text">Lancez une recherche pour voir les resultats</div>
+          </div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- TAB RECHERCHE -->
+  <div class="tab-pane" id="tab-search">
+    <div style="max-width:680px">
+      <div style="font-size:15px;font-weight:700;margin-bottom:4px">Recherche de vols</div>
+      <div style="color:var(--text2);font-size:12px;margin-bottom:20px">Google Flights + filtrage multi-compagnies africaines</div>
+
+      <div class="card">
+        <div class="card-title">Itineraire</div>
+        <div class="frow">
+          <div class="fgroup"><label class="flabel">Depart</label>
+            <div class="ac-wrap">
+              <input class="finput" id="srcOrigin" placeholder="NSI - Yaounde" oninput="acSearch(this,'acOrigin','hidOrigin')" autocomplete="off">
+              <input type="hidden" id="hidOrigin"><div class="ac-dropdown" id="acOrigin"></div>
+            </div>
+          </div>
+          <div class="fgroup"><label class="flabel">Destination</label>
+            <div class="ac-wrap">
+              <input class="finput" id="srcDest" placeholder="ADD - Addis Abeba" oninput="acSearch(this,'acDest','hidDest')" autocomplete="off">
+              <input type="hidden" id="hidDest"><div class="ac-dropdown" id="acDest"></div>
+            </div>
+          </div>
+        </div>
+        <div class="frow">
+          <div class="fgroup"><label class="flabel">Date aller</label><input class="finput" type="date" id="srcDate"></div>
+          <div class="fgroup"><label class="flabel">Date retour (optionnel)</label><input class="finput" type="date" id="srcReturn"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Passagers &amp; Classe</div>
+        <div class="frow3">
+          <div class="fgroup"><label class="flabel">Adultes</label><input class="finput" type="number" id="srcAdults" value="1" min="1" max="9"></div>
+          <div class="fgroup"><label class="flabel">Enfants</label><input class="finput" type="number" id="srcChildren" value="0" min="0" max="8"></div>
+          <div class="fgroup"><label class="flabel">Bebes</label><input class="finput" type="number" id="srcInfants" value="0" min="0" max="4"></div>
+        </div>
+        <div class="frow">
+          <div class="fgroup"><label class="flabel">Classe</label>
+            <select class="fselect" id="srcCabin">
+              <option value="economy">Economique</option>
+              <option value="premium_economy">Premium eco</option>
+              <option value="business">Business</option>
+              <option value="first">Premiere</option>
+            </select>
+          </div>
+          <div class="fgroup"><label class="flabel">Escales max</label>
+            <select class="fselect" id="srcStops">
+              <option value="">Pas de limite</option>
+              <option value="0">Direct uniquement</option>
+              <option value="1">Max 1 escale</option>
+              <option value="2">Max 2 escales</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Compagnies (vide = toutes)</div>
+        <div class="airline-grid" id="airlineGrid">
+          {% set regions_order = ['Afrique Centrale','Afrique Ouest','Afrique Est','Afrique Australe','Afrique Nord','Europe','Proche-Orient'] %}
+          {% for region in regions_order %}
+            {% set region_airlines = airlines | selectattr('region','equalto',region) | selectattr('active') | list %}
+            {% if region_airlines %}
+            <div class="airline-region-title">{{ region }}</div>
+            {% for a in region_airlines %}
+            <div class="airline-chip" data-code="{{ a.code }}" onclick="toggleAirline(this)">
+              <div class="dot" style="background:{{ a.color }}"></div>
+              <span class="acode">{{ a.code }}</span>
+              <span class="aname">{{ a.name }}</span>
+            </div>
+            {% endfor %}
+            {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Filtres prix</div>
+        <div class="frow">
+          <div class="fgroup"><label class="flabel">Prix max (USD)</label><input class="finput" type="number" id="srcMaxPrice" placeholder="Ex: 1500"></div>
+          <div class="fgroup"><label class="flabel">Devise</label>
+            <select class="fselect" id="srcCurrency">
+              <option value="USD">USD $</option>
+              <option value="EUR">EUR €</option>
+              <option value="XAF">XAF FCFA</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <button class="btn btn-primary btn-full" style="font-size:14px;padding:13px;margin-top:4px" onclick="launchSearch()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+        Lancer la recherche
+      </button>
+    </div>
+  </div>
+
+  <!-- TAB SURVEILLANCES -->
+  <div class="tab-pane" id="tab-watches">
+    <div style="max-width:640px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
+        <div style="font-size:15px;font-weight:700">Mes surveillances</div>
+        <button class="btn btn-ghost btn-sm" onclick="switchToAddWatch()">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Nouvelle
+        </button>
+      </div>
+      <div id="watchListFull"></div>
+      <hr class="div">
+      <div class="card" id="addWatchForm">
+        <div class="card-title">Ajouter une surveillance automatique</div>
+        <div class="frow">
+          <div class="fgroup"><label class="flabel">Depart</label>
+            <div class="ac-wrap">
+              <input class="finput" id="wOrigin" placeholder="NSI" oninput="acSearch(this,'acWOrigin','hidWOrigin')" autocomplete="off">
+              <input type="hidden" id="hidWOrigin"><div class="ac-dropdown" id="acWOrigin"></div>
+            </div>
+          </div>
+          <div class="fgroup"><label class="flabel">Destination</label>
+            <div class="ac-wrap">
+              <input class="finput" id="wDest" placeholder="ADD" oninput="acSearch(this,'acWDest','hidWDest')" autocomplete="off">
+              <input type="hidden" id="hidWDest"><div class="ac-dropdown" id="acWDest"></div>
+            </div>
+          </div>
+        </div>
+        <div class="frow">
+          <div class="fgroup"><label class="flabel">Date de depart</label><input class="finput" type="date" id="wDate"></div>
+          <div class="fgroup"><label class="flabel">Seuil alerte (USD)</label><input class="finput" type="number" id="wThreshold" placeholder="Ex: 800"></div>
+        </div>
+        <div class="frow">
+          <div class="fgroup"><label class="flabel">Classe</label>
+            <select class="fselect" id="wCabin">
+              <option value="economy">Economique</option>
+              <option value="business">Business</option>
+            </select>
+          </div>
+          <div class="fgroup"><label class="flabel">Adultes</label><input class="finput" type="number" id="wAdults" value="1" min="1"></div>
+        </div>
+        <button class="btn btn-primary btn-full" style="margin-top:8px" onclick="addWatch()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Ajouter la surveillance
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB LOGS -->
+  <div class="tab-pane" id="tab-logs">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <div style="font-weight:700;font-size:15px">Console en direct</div>
+      <button class="btn btn-ghost btn-sm" onclick="clearLogs()">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="3,6 5,6 21,6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
+        Vider
+      </button>
+    </div>
+    <div class="log-box" id="logBox">
+      <div class="lline lINFO"><span class="lts">--:--:--</span><span class="lmsg">En attente...</span></div>
+    </div>
+  </div>
+
+</div><!-- /main -->
+</div><!-- /shell -->
+
+<!-- MODAL RECHERCHE RAPIDE -->
+<div id="modal" class="modal-overlay">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+        Recherche rapide
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="closeModal()" aria-label="Fermer">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="frow">
+      <div class="fgroup"><label class="flabel">Depart</label>
+        <div class="ac-wrap">
+          <input class="finput" id="mOrigin" placeholder="NSI" oninput="acSearch(this,'acMOrigin','hidMOrigin')" autocomplete="off">
+          <input type="hidden" id="hidMOrigin"><div class="ac-dropdown" id="acMOrigin"></div>
+        </div>
+      </div>
+      <div class="fgroup"><label class="flabel">Destination</label>
+        <div class="ac-wrap">
+          <input class="finput" id="mDest" placeholder="ADD" oninput="acSearch(this,'acMDest','hidMDest')" autocomplete="off">
+          <input type="hidden" id="hidMDest"><div class="ac-dropdown" id="acMDest"></div>
+        </div>
+      </div>
+    </div>
+    <div class="frow">
+      <div class="fgroup"><label class="flabel">Date aller</label><input class="finput" type="date" id="mDate"></div>
+      <div class="fgroup"><label class="flabel">Passagers</label><input class="finput" type="number" id="mAdults" value="1" min="1"></div>
+    </div>
+    <div style="display:flex;gap:10px;margin-top:12px">
+      <button class="btn btn-primary" style="flex:1" onclick="launchQuickSearch()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+        Rechercher
+      </button>
+      <button class="btn btn-ghost" onclick="closeModal()">Annuler</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const ALL_AIRPORTS = {{ airports | tojson }};
+const ALL_AIRLINES = {{ airlines | tojson }};
+const USD_TO_XAF = 600;
+const AIRLINE_COLORS = {};
+ALL_AIRLINES.forEach(a => AIRLINE_COLORS[a.code] = a.color || '#7a8fa6');
+
+// ── MOBILE SIDEBAR ──
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('open');
+  document.getElementById('overlay').classList.toggle('open');
+}
+
+// ── TABS ──
+function switchTab(id) {
+  document.querySelectorAll('.tab').forEach((t,i) => {
+    const ids = ['results','search','watches','logs'];
+    t.classList.toggle('active', ids[i] === id);
+  });
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  if (id === 'results') loadResults();
+  if (id === 'watches') loadWatches();
+  if (id === 'logs') connectLogs();
+}
+
+// ── AUTOCOMPLETE ──
+let acTimers = {};
+function acSearch(input, dropId, hidId) {
+  const q = input.value.trim();
+  clearTimeout(acTimers[dropId]);
+  if (q.length < 1) { document.getElementById(dropId).style.display = 'none'; return; }
+  acTimers[dropId] = setTimeout(async () => {
+    const res = await fetch(`/api/airports/search?q=${encodeURIComponent(q)}`);
+    const items = await res.json();
+    const drop = document.getElementById(dropId);
+    if (!items.length) { drop.style.display = 'none'; return; }
+    drop.innerHTML = items.map(a => `
+      <div class="ac-item" onclick="selectAirport('${a.code}','${a.city} (${a.code})','${hidId}','${input.id}','${dropId}')">
+        <span class="ac-code">${a.code}</span>
+        <span class="ac-name">${a.city} - ${a.name}</span>
+        <span class="ac-country">${a.country}</span>
+      </div>
+    `).join('');
+    drop.style.display = 'block';
+  }, 200);
+}
+function selectAirport(code, label, hidId, inputId, dropId) {
+  document.getElementById(hidId).value = code;
+  document.getElementById(inputId).value = label;
+  document.getElementById(dropId).style.display = 'none';
+}
+document.addEventListener('click', e => {
+  document.querySelectorAll('.ac-dropdown').forEach(d => {
+    if (!d.closest('.ac-wrap')?.contains(e.target)) d.style.display = 'none';
+  });
+});
+
+// ── AIRLINE SELECTION ──
+const selectedAirlines = new Set();
+function toggleAirline(chip) {
+  const code = chip.dataset.code;
+  if (selectedAirlines.has(code)) { selectedAirlines.delete(code); chip.classList.remove('selected'); }
+  else { selectedAirlines.add(code); chip.classList.add('selected'); }
+}
+
+// ── RECHERCHE ──
+async function launchSearch() {
+  const origin = document.getElementById('hidOrigin').value || document.getElementById('srcOrigin').value.split('-')[0].trim().toUpperCase();
+  const dest = document.getElementById('hidDest').value || document.getElementById('srcDest').value.split('-')[0].trim().toUpperCase();
+  const date = document.getElementById('srcDate').value;
+  if (!origin || !dest || !date) { toast('Remplissez depart, destination et date', 'err'); return; }
+  const payload = {
+    origin, destination: dest,
+    departure_date: date,
+    return_date: document.getElementById('srcReturn').value || null,
+    adults: parseInt(document.getElementById('srcAdults').value) || 1,
+    children: parseInt(document.getElementById('srcChildren').value) || 0,
+    infants: parseInt(document.getElementById('srcInfants').value) || 0,
+    cabin_class: document.getElementById('srcCabin').value,
+    max_stops: document.getElementById('srcStops').value !== '' ? parseInt(document.getElementById('srcStops').value) : null,
+    airlines: [...selectedAirlines],
+    max_price: document.getElementById('srcMaxPrice').value ? parseFloat(document.getElementById('srcMaxPrice').value) : null,
+    currency: document.getElementById('srcCurrency').value,
+  };
+  const res = await fetch('/api/search', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+  const data = await res.json();
+  toast(data.message || 'Recherche lancee', 'ok');
+  switchTab('logs');
+}
+
+async function launchQuickSearch() {
+  const origin = document.getElementById('hidMOrigin').value || document.getElementById('mOrigin').value.trim().toUpperCase();
+  const dest = document.getElementById('hidMDest').value || document.getElementById('mDest').value.trim().toUpperCase();
+  const date = document.getElementById('mDate').value;
+  const adults = parseInt(document.getElementById('mAdults').value) || 1;
+  if (!origin || !dest || !date) { toast('Champs requis manquants', 'err'); return; }
+  const res = await fetch('/api/search', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ origin, destination: dest, departure_date: date, adults }) });
+  const data = await res.json();
+  toast(data.message, 'ok');
+  closeModal();
+  switchTab('logs');
+}
+
+// ── MODAL ──
+function openSearchModal() {
+  document.getElementById('modal').classList.add('open');
+  document.getElementById('mDate').valueAsDate = new Date(Date.now() + 7*864e5);
+}
+function closeModal() { document.getElementById('modal').classList.remove('open'); }
+document.getElementById('modal').addEventListener('click', e => { if(e.target === document.getElementById('modal')) closeModal(); });
+
+// ── RESULTATS ──
+let allResults = [];
+async function loadResults() {
+  const res = await fetch('/api/results');
+  allResults = await res.json();
+  applyFilters();
+}
+
+let filterAcTimers = {};
+function filterAcSearch(input, dropId, hidId) {
+  const q = input.value.trim();
+  document.getElementById(hidId).value = '';
+  clearTimeout(filterAcTimers[dropId]);
+  if (q.length < 1) { document.getElementById(dropId).style.display = 'none'; applyFilters(); return; }
+  filterAcTimers[dropId] = setTimeout(async () => {
+    const res = await fetch(`/api/airports/search?q=${encodeURIComponent(q)}`);
+    const items = await res.json();
+    const drop = document.getElementById(dropId);
+    if (!items.length) { drop.style.display = 'none'; applyFilters(); return; }
+    drop.innerHTML = items.map(a => `
+      <div class="ac-item" onclick="selectFilterAirport('${a.code}','${a.city} (${a.code})','${hidId}','${input.id}','${dropId}')">
+        <span class="ac-code">${a.code}</span>
+        <span class="ac-name">${a.city} - ${a.name}</span>
+        <span class="ac-country">${a.country}</span>
+      </div>
+    `).join('');
+    drop.style.display = 'block';
+  }, 200);
+  applyFilters();
+}
+function selectFilterAirport(code, label, hidId, inputId, dropId) {
+  document.getElementById(hidId).value = code;
+  document.getElementById(inputId).value = label;
+  document.getElementById(dropId).style.display = 'none';
+  applyFilters();
+}
+
+function applyFilters() {
+  const hidOrigin  = document.getElementById('hidFOrigin')?.value;
+  const hidDest    = document.getElementById('hidFDest')?.value;
+  const rawOrigin  = (document.getElementById('filterOrigin')?.value || '').toUpperCase().trim();
+  const rawDest    = (document.getElementById('filterDest')?.value || '').toUpperCase().trim();
+  const filterAirline = document.getElementById('filterAirline')?.value;
+  const filterStops   = document.getElementById('filterStops')?.value;
+  const filterCabin   = document.getElementById('filterCabin')?.value;
+
+  function matchCodes(raw) {
+    if (!raw) return null;
+    return new Set(ALL_AIRPORTS.filter(a => a.code.includes(raw) || a.city.toUpperCase().includes(raw) || a.name.toUpperCase().includes(raw)).map(a => a.code));
+  }
+  const originCodes = hidOrigin ? new Set([hidOrigin]) : matchCodes(rawOrigin);
+  const destCodes   = hidDest   ? new Set([hidDest])   : matchCodes(rawDest);
+
+  let filtered = allResults;
+  if (originCodes) filtered = filtered.filter(r => originCodes.has(r.origin));
+  if (destCodes)   filtered = filtered.filter(r => destCodes.has(r.destination));
+  if (filterAirline) filtered = filtered.filter(r => r.airline_code === filterAirline);
+  if (filterStops !== '' && filterStops !== undefined) filtered = filtered.filter(r => r.stops <= parseInt(filterStops));
+  if (filterCabin)   filtered = filtered.filter(r => r.cabin_class === filterCabin);
+  renderResults(filtered);
+}
+
+function renderResults(rows) {
+  const tbody = document.getElementById('resultsTbody');
+  document.getElementById('resultCount').textContent = `${rows.length} resultat(s)`;
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="10"><div class="empty">
+      <div class="empty-icon"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 00-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg></div>
+      <div class="empty-text">Aucun resultat - lancez une recherche</div>
+    </div></td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map(r => {
+    const color = AIRLINE_COLORS[r.airline_code] || '#7a8fa6';
+    const stopsClass = r.stops === 0 ? 'stop-0' : r.stops === 1 ? 'stop-1' : 'stop-2';
+    const stopsLabel = r.stops === 0 ? 'Direct' : r.stops > 0 ? r.stops + ' escale(s)' : '-';
+    const cabinClass = r.cabin_class === 'business' || r.cabin_class === 'first' ? 'cabin-biz' : 'cabin-eco';
+    const via = r.via ? `<br><span style="font-size:10px;color:var(--text3)">via ${r.via}</span>` : '';
+    return `<tr>
+      <td class="route-cell">${r.origin} <span class="arrow-sep">&#8594;</span> ${r.destination}</td>
+      <td><div class="airline-badge"><div class="airline-dot" style="background:${color}"></div>${r.airline || '-'}</div></td>
+      <td style="color:var(--text2);font-size:12px">${r.departure_date || '-'}</td>
+      <td class="time-cell">${r.departure_time || '--:--'} <span class="arrow-sep">&#8594;</span> ${r.arrival_time || '--:--'}</td>
+      <td style="color:var(--text2);font-size:12px">${r.duration || '-'}</td>
+      <td><span class="stop-badge ${stopsClass}">${stopsLabel}</span>${via}</td>
+      <td class="${cabinClass}">${r.cabin_class || '-'}</td>
+      <td><span class="price-tag">${r.price_usd ? r.price_usd.toFixed(0)+'$' : '-'}</span>${r.passengers > 1 ? `<span class="price-pax">${r.price_per_pax?.toFixed(0)}$/pax</span>` : ''}</td>
+      <td><span class="price-xaf">${r.price_usd ? Math.round(r.price_usd*USD_TO_XAF).toLocaleString('fr-FR')+'F' : '-'}</span>${r.passengers > 1 ? `<span class="price-pax">${Math.round((r.price_per_pax||0)*USD_TO_XAF).toLocaleString('fr-FR')}F/pax</span>` : ''}</td>
+      <td style="color:var(--text3);font-size:11px">${r.scraped_at ? r.scraped_at.slice(0,16).replace('T',' ') : '-'}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ── SURVEILLANCES ──
+async function loadWatches() {
+  const res = await fetch('/api/watches');
+  const watches = await res.json();
+  const el = document.getElementById('watchListFull');
+  document.getElementById('watchCount').textContent = `(${watches.length})`;
+  if (!watches.length) {
+    el.innerHTML = `<div class="empty">
+      <div class="empty-icon"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"><path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6 6 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg></div>
+      <div class="empty-text">Aucune surveillance active</div>
+    </div>`;
+    return;
+  }
+  el.innerHTML = watches.map(w => {
+    const airlines = JSON.parse(w.airlines || '[]');
+    return `<div class="watch-card" id="wf-${w.id}">
+      <div style="flex:1;min-width:0">
+        <div class="watch-route">${w.origin} &#8594; ${w.destination}</div>
+        <div class="watch-meta">
+          ${w.departure_date} &middot; ${w.cabin_class} &middot; ${w.adults} adulte(s)
+          ${airlines.length ? ' &middot; '+airlines.join(', ') : ' &middot; Toutes compagnies'}
+          ${w.max_stops !== null && w.max_stops !== undefined ? ' &middot; Max '+w.max_stops+' esc.' : ''}
+        </div>
+      </div>
+      ${w.price_threshold ? `<div class="watch-price">&lt;${w.price_threshold}$</div>` : ''}
+      <button class="btn btn-red btn-sm" onclick="deleteWatch(${w.id})" aria-label="Supprimer">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>`;
+  }).join('');
+}
+
+function switchToAddWatch() {
+  document.getElementById('addWatchForm').scrollIntoView({ behavior: 'smooth' });
+}
+
+async function addWatch() {
+  const origin = document.getElementById('hidWOrigin').value || document.getElementById('wOrigin').value.trim().toUpperCase();
+  const dest = document.getElementById('hidWDest').value || document.getElementById('wDest').value.trim().toUpperCase();
+  const date = document.getElementById('wDate').value;
+  if (!origin || !dest || !date) { toast('Depart, destination et date requis', 'err'); return; }
+  const payload = {
+    origin, destination: dest, departure_date: date,
+    cabin_class: document.getElementById('wCabin').value,
+    adults: parseInt(document.getElementById('wAdults').value) || 1,
+    price_threshold: document.getElementById('wThreshold').value ? parseFloat(document.getElementById('wThreshold').value) : null,
+    airlines: [],
+  };
+  const res = await fetch('/api/watches', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+  const data = await res.json();
+  toast(data.message, 'ok');
+  loadWatches();
+}
+
+async function deleteWatch(id) {
+  if (!confirm('Supprimer cette surveillance ?')) return;
+  await fetch(`/api/watches/${id}`, { method: 'DELETE' });
+  document.getElementById(`wf-${id}`)?.remove();
+  document.getElementById(`watch-${id}`)?.remove();
+  toast('Surveillance supprimee', 'ok');
+}
+
+// ── SCHEDULER ──
+async function startSched() {
+  await fetch('/api/scheduler/start', { method:'POST' });
+  toast('Scheduler demarre', 'ok');
+  refreshStatus();
+}
+async function stopSched() {
+  await fetch('/api/scheduler/stop', { method:'POST' });
+  toast('Scheduler arrete', 'ok');
+  refreshStatus();
+}
+async function refreshStatus() {
+  const res = await fetch('/api/scheduler/status');
+  const d = await res.json();
+  ['schedDot','topDot'].forEach(id => document.getElementById(id)?.classList.toggle('on', d.running));
+  document.getElementById('schedStatus').textContent = d.running ? 'Actif' : 'Arrete';
+  document.getElementById('schedNext').textContent = d.running ? 'Prochain : '+d.next_run : 'Non planifie';
+  document.getElementById('btnStart').style.display = d.running ? 'none' : '';
+  document.getElementById('btnStop').style.display = d.running ? '' : 'none';
+  const s = await (await fetch('/api/stats')).json();
+  document.getElementById('sTotal').textContent = s.total_results;
+  document.getElementById('sSearches').textContent = s.total_searches;
+  document.getElementById('sAirlines').textContent = s.airlines_seen;
+}
+setInterval(refreshStatus, 8000);
+
+// ── CONFIG ──
+function toggleSection(id, on) {
+  const el = document.getElementById(id);
+  el.style.opacity = on ? '1' : '0.4';
+  el.style.pointerEvents = on ? 'auto' : 'none';
+}
+async function saveConfig() {
+  const payload = {
+    scheduler_interval_hours: parseInt(document.getElementById('cfgInterval').value),
+    email: {
+      enabled: document.getElementById('emailOn').checked,
+      sender: document.getElementById('cfgEmailSender').value,
+      password: document.getElementById('cfgEmailPass').value,
+      recipient: document.getElementById('cfgEmailRecip').value,
+      smtp_host: 'smtp.gmail.com', smtp_port: 587,
+    },
+    telegram: {
+      enabled: document.getElementById('tgOn').checked,
+      bot_token: document.getElementById('cfgTgToken').value,
+      chat_id: document.getElementById('cfgTgChat').value,
+    },
+  };
+  const res = await fetch('/api/config', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+  const data = await res.json();
+  toast(data.message, 'ok');
+}
+
+// ── LOGS SSE ──
+let logConnected = false;
+function connectLogs() {
+  if (logConnected) return;
+  logConnected = true;
+  const es = new EventSource('/api/logs/stream');
+  es.onmessage = e => {
+    const d = JSON.parse(e.data);
+    if (d.level === 'PING') return;
+    const box = document.getElementById('logBox');
+    const line = document.createElement('div');
+    line.className = `lline l${d.level}`;
+    line.innerHTML = `<span class="lts">${d.ts}</span><span class="lmsg">${esc(d.msg)}</span>`;
+    box.appendChild(line);
+    while (box.children.length > 400) box.removeChild(box.firstChild);
+    box.scrollTop = box.scrollHeight;
+  };
+  es.onerror = () => { logConnected = false; setTimeout(connectLogs, 3000); };
+}
+function clearLogs() { document.getElementById('logBox').innerHTML = ''; }
+
+// ── UTILS ──
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+let toastT;
+function toast(msg, type='ok') {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.className = `show ${type}`;
+  clearTimeout(toastT); toastT = setTimeout(() => el.className = '', 3500);
+}
+
+// ── INIT ──
+document.addEventListener('DOMContentLoaded', () => {
+  loadResults();
+  const d = new Date(Date.now() + 14*864e5).toISOString().split('T')[0];
+  document.getElementById('srcDate').value = d;
+  document.getElementById('wDate').value = d;
+  connectLogs();
+});
+</script>
+</body>
+</html>
