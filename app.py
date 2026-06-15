@@ -308,6 +308,15 @@ def save_config(cfg):
     json.dump(cfg, open(CONFIG_PATH, "w", encoding="utf-8"), indent=2)
 
 
+# ── HELPERS ───────────────────────────────────────────────────────
+def _dates_from(start_date: str, days: int = 90) -> list:
+    base = datetime.strptime(start_date, "%Y-%m-%d")
+    return [(base + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(days)]
+
+def _dates_next_90() -> list:
+    return _dates_from(datetime.now().strftime("%Y-%m-%d"), 90)
+
+
 # ── SCHEDULER ─────────────────────────────────────────────────────
 scheduler_state = {"running": False, "next_run": None}
 
@@ -329,21 +338,30 @@ def scheduler_loop():
             watches = get_watches()
             for w in watches:
                 airlines = json.loads(w["airlines"]) if w["airlines"] else []
-                params = SearchParams(
-                    origin=w["origin"],
-                    destination=w["destination"],
-                    departure_date=w["departure_date"],
-                    adults=w["adults"] or 1,
-                    cabin_class=w["cabin_class"] or "economy",
-                    max_stops=w["max_stops"],
-                    airlines=airlines,
-                    max_price=w["price_threshold"],
+                logger.info(
+                    f"[SCHEDULER] {w['origin']}->{w['destination']} : scan 90 jours"
                 )
-                results = run_scrape_sync(params)
-                if results:
-                    save_results(results, params.to_dict())
-                    _check_alerts(w, results)
-                time.sleep(10)
+                for scan_date in _dates_next_90():
+                    if not scheduler_state["running"]:
+                        break
+                    params = SearchParams(
+                        origin=w["origin"],
+                        destination=w["destination"],
+                        departure_date=scan_date,
+                        adults=w["adults"] or 1,
+                        cabin_class=w["cabin_class"] or "economy",
+                        max_stops=w["max_stops"],
+                        airlines=airlines,
+                        max_price=w["price_threshold"],
+                    )
+                    results = run_scrape_sync(params)
+                    if results:
+                        save_results(results, params.to_dict())
+                        _check_alerts(w, results)
+                        logger.info(
+                            f"[SCHEDULER] {scan_date} : {len(results)} vol(s)"
+                        )
+                    time.sleep(3)
             freq = load_config().get("scheduler_interval_hours", 6)
             scheduler_state["next_run"] = (
                 datetime.now() + timedelta(hours=freq)
@@ -355,59 +373,190 @@ def scheduler_loop():
 
 
 def _check_alerts(watch, results):
+    """Pour chaque vol du scan, compare avec le dernier prix connu en BD.
+    Envoie une alerte si le prix a baisse, en evitant les doublons sur 24h."""
     if not results:
         return
-    min_price = min(r["price_usd"] for r in results)
-    threshold = watch.get("price_threshold")
-    if threshold and min_price <= threshold:
+
+    conn = sqlite3.connect(DB_PATH)
+
+    for r in results:
+        new_price = r.get("price_usd")
+        if not new_price or new_price <= 0:
+            continue
+
+        # Dernier prix connu pour ce vol (avant le scan actuel)
+        prev = conn.execute("""
+            SELECT price_usd, scraped_at
+            FROM results
+            WHERE origin = ? AND destination = ? AND departure_date = ?
+              AND airline_code = ? AND scraped_at < ?
+            ORDER BY scraped_at DESC
+            LIMIT 1
+        """, (
+            r.get("origin"), r.get("destination"), r.get("departure_date"),
+            r.get("airline_code"), r.get("scraped_at"),
+        )).fetchone()
+
+        if not prev:
+            continue  # premiere fois qu'on voit ce vol, pas de comparaison
+
+        old_price = prev[0]
+        if not old_price or old_price <= 0 or new_price >= old_price:
+            continue  # pas de baisse
+
+        drop_abs = old_price - new_price
+        drop_pct = drop_abs / old_price * 100
+
+        min_drop = watch.get("drop_pct") or 0
+        if drop_pct < min_drop:
+            continue  # baisse trop faible par rapport au seuil du watch
+
+        # Anti-doublon : ne pas renvoyer si alerte deja envoyee dans les 24h pour ce meme prix
+        already = conn.execute("""
+            SELECT id FROM alerts
+            WHERE origin = ? AND destination = ? AND departure_date = ?
+              AND airline_code = ? AND price_usd = ?
+              AND sent_at > datetime('now', '-24 hours')
+        """, (
+            r.get("origin"), r.get("destination"), r.get("departure_date"),
+            r.get("airline_code"), new_price,
+        )).fetchone()
+
+        if already:
+            continue
+
+        flight = {
+            **r,
+            "old_price":      old_price,
+            "new_price":      new_price,
+            "drop_abs":       drop_abs,
+            "drop_pct":       drop_pct,
+            "prev_scraped_at": prev[1],
+        }
+
         logger.warning(
-            f"[ALERTE] {watch['origin']}->{watch['destination']} : {min_price:.0f} USD <= {threshold} USD"
+            f"[BAISSE] {r.get('origin')}->{r.get('destination')} "
+            f"{r.get('airline_code')} : {old_price:.0f}$ -> {new_price:.0f}$ "
+            f"(-{drop_pct:.1f}%)"
         )
-        _send_alert(watch, min_price, "threshold")
+
+        _send_alert(flight)
+
+        conn.execute("""
+            INSERT INTO alerts
+            (origin, destination, departure_date, airline_code, price_usd, alert_type, sent_at)
+            VALUES (?, ?, ?, ?, ?, 'price_drop', ?)
+        """, (
+            r.get("origin"), r.get("destination"), r.get("departure_date"),
+            r.get("airline_code"), new_price, datetime.utcnow().isoformat(),
+        ))
+        conn.commit()
+
+    conn.close()
 
 
-def _send_alert(watch, price, alert_type):
+def _send_alert(flight):
+    """Envoie l'alerte Telegram + Email avec toutes les metadonnees du vol."""
     cfg = load_config()
-    import smtplib
-    from email.mime.text import MIMEText
-    from email.mime.multipart import MIMEMultipart
 
+    origin      = flight.get("origin", "?")
+    dest        = flight.get("destination", "?")
+    date        = flight.get("departure_date", "?")
+    airline     = flight.get("airline", "?")
+    airline_code= flight.get("airline_code", "")
+    flight_num  = flight.get("flight_number") or ""
+    dep_time    = flight.get("departure_time") or "--:--"
+    arr_time    = flight.get("arrival_time") or "--:--"
+    duration    = flight.get("duration") or "?"
+    stops       = flight.get("stops")
+    via         = flight.get("via") or ""
+    cabin       = flight.get("cabin_class") or "?"
+    old_price   = flight.get("old_price", 0)
+    new_price   = flight.get("new_price", 0)
+    drop_abs    = flight.get("drop_abs", 0)
+    drop_pct    = flight.get("drop_pct", 0)
+    prev_scan   = (flight.get("prev_scraped_at") or "")[:16].replace("T", " ")
+
+    stops_label = "Direct" if stops == 0 else f"{stops} escale(s)" if stops is not None else "?"
+    via_label   = f" via {via}" if via else ""
+    fn_label    = f" ({flight_num})" if flight_num else ""
+    xaf_old     = round(old_price * 600)
+    xaf_new     = round(new_price * 600)
+
+    # ── TELEGRAM ──
+    tcfg = cfg.get("telegram", {})
+    if tcfg.get("enabled") and tcfg.get("bot_token"):
+        text = (
+            f"✈️ <b>BAISSE DE PRIX DETECTEE</b>\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"🛫 <b>{origin} → {dest}</b>\n"
+            f"📅 Date vol : {date}\n"
+            f"✈️ Compagnie : {airline}{fn_label}\n"
+            f"⏰ Horaires : {dep_time} → {arr_time}  ({duration})\n"
+            f"🛑 Escales : {stops_label}{via_label}\n"
+            f"💺 Classe : {cabin}\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"💸 Ancien prix : <s>{old_price:.0f} $</s>  ({xaf_old:,} F CFA)\n"
+            f"🟢 Nouveau prix : <b>{new_price:.0f} $</b>  ({xaf_new:,} F CFA)\n"
+            f"📉 Baisse : -{drop_abs:.0f} $  (-{drop_pct:.1f} %)\n"
+            f"━━━━━━━━━━━━━━━━━━\n"
+            f"🕐 Scan precedent : {prev_scan}"
+        )
+        try:
+            import requests as req
+            req.post(
+                f"https://api.telegram.org/bot{tcfg['bot_token']}/sendMessage",
+                json={"chat_id": tcfg["chat_id"], "text": text, "parse_mode": "HTML"},
+                timeout=10,
+            )
+            logger.info(f"[TELEGRAM] Alerte baisse : {origin}->{dest} {new_price:.0f}$")
+        except Exception as e:
+            logger.error(f"[TELEGRAM] Erreur : {e}")
+
+    # ── EMAIL ──
     ecfg = cfg.get("email", {})
     if ecfg.get("enabled") and ecfg.get("sender"):
+        import smtplib
+        from email.mime.text import MIMEText
+        from email.mime.multipart import MIMEMultipart
         try:
-            subject = f"[ALERTE VOL] {watch['origin']}->{watch['destination']} - {price:.0f} USD"
-            body = f"<h2>Alerte prix</h2><p>Route : {watch['origin']} -> {watch['destination']}<br>Prix : <b>{price:.0f} USD</b><br>Date : {watch['departure_date']}</p>"
+            subject = (
+                f"[BAISSE VOL] {origin}→{dest} : "
+                f"{old_price:.0f}$ → {new_price:.0f}$ (-{drop_pct:.1f}%)"
+            )
+            body = f"""
+<h2 style="color:#2563eb">✈️ Baisse de prix détectée</h2>
+<table border="1" cellpadding="8" cellspacing="0"
+       style="border-collapse:collapse;font-family:sans-serif;font-size:14px">
+  <tr><td><b>Route</b></td><td>{origin} → {dest}</td></tr>
+  <tr><td><b>Date vol</b></td><td>{date}</td></tr>
+  <tr><td><b>Compagnie</b></td><td>{airline}{fn_label}</td></tr>
+  <tr><td><b>Horaires</b></td><td>{dep_time} → {arr_time} ({duration})</td></tr>
+  <tr><td><b>Escales</b></td><td>{stops_label}{via_label}</td></tr>
+  <tr><td><b>Classe</b></td><td>{cabin}</td></tr>
+  <tr><td><b>Ancien prix</b></td>
+      <td><s style="color:#888">{old_price:.0f} $</s> &nbsp;({xaf_old:,} F CFA)</td></tr>
+  <tr style="background:#dcfce7">
+      <td><b>Nouveau prix</b></td>
+      <td><b style="color:#16a34a">{new_price:.0f} $</b> &nbsp;({xaf_new:,} F CFA)</td></tr>
+  <tr><td><b>Baisse</b></td>
+      <td style="color:#dc2626"><b>-{drop_abs:.0f} $ &nbsp;(-{drop_pct:.1f} %)</b></td></tr>
+  <tr><td><b>Scan précédent</b></td><td>{prev_scan}</td></tr>
+</table>
+"""
             msg = MIMEMultipart("alternative")
             msg["Subject"] = subject
-            msg["From"] = ecfg["sender"]
-            msg["To"] = ecfg["recipient"]
+            msg["From"]    = ecfg["sender"]
+            msg["To"]      = ecfg["recipient"]
             msg.attach(MIMEText(body, "html", "utf-8"))
             with smtplib.SMTP(ecfg["smtp_host"], ecfg["smtp_port"]) as srv:
                 srv.starttls()
                 srv.login(ecfg["sender"], ecfg["password"])
                 srv.send_message(msg)
-            logger.info(f"[EMAIL] Alerte envoyee : {subject}")
+            logger.info(f"[EMAIL] Alerte baisse envoyee : {subject}")
         except Exception as e:
             logger.error(f"[EMAIL] Erreur : {e}")
-    tcfg = cfg.get("telegram", {})
-    if tcfg.get("enabled") and tcfg.get("bot_token"):
-        try:
-            import requests as req
-
-            req.post(
-                f"https://api.telegram.org/bot{tcfg['bot_token']}/sendMessage",
-                json={
-                    "chat_id": tcfg["chat_id"],
-                    "text": (
-                        f"Alerte vol {watch['origin']}->{watch['destination']} : {price:.0f} USD"
-                    ),
-                    "parse_mode": "HTML",
-                },
-                timeout=10,
-            )
-            logger.info("[TELEGRAM] Alerte envoyee")
-        except Exception as e:
-            logger.error(f"[TELEGRAM] Erreur : {e}")
 
 
 # ── ROUTES FLASK ──────────────────────────────────────────────────
@@ -502,14 +651,34 @@ def api_search():
 
     def run_in_thread():
         logger.info(
-            f"[SEARCH] Demarrage : {params.origin} -> {params.destination}"
+            f"[SEARCH] Demarrage 90j : {params.origin} -> {params.destination}"
+            f" a partir du {params.departure_date}"
         )
-        results = run_scrape_sync(params)
-        if results:
-            save_results(results, params.to_dict())
-            logger.info(f"[SEARCH] {len(results)} resultat(s) sauvegardes")
-        else:
-            logger.warning("[SEARCH] Aucun resultat trouve")
+        total = 0
+        for scan_date in _dates_from(params.departure_date, 90):
+            p = SearchParams(
+                origin=params.origin,
+                destination=params.destination,
+                departure_date=scan_date,
+                return_date=None,
+                adults=getattr(params, "adults", 1),
+                children=getattr(params, "children", 0),
+                infants=getattr(params, "infants", 0),
+                cabin_class=getattr(params, "cabin_class", "economy"),
+                max_stops=getattr(params, "max_stops", None),
+                airlines=getattr(params, "airlines", []),
+                max_price=getattr(params, "max_price", None),
+                currency=getattr(params, "currency", "USD"),
+            )
+            results = run_scrape_sync(p)
+            if results:
+                save_results(results, p.to_dict())
+                total += len(results)
+                logger.info(f"[SEARCH] {scan_date} : {len(results)} vol(s)")
+            else:
+                logger.info(f"[SEARCH] {scan_date} : aucun resultat")
+            time.sleep(2)
+        logger.info(f"[SEARCH] Termine - {total} vol(s) sur 90 jours")
 
     t = threading.Thread(target=run_in_thread, daemon=True)
     t.start()

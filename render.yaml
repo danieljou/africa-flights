@@ -8,8 +8,4 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: DATA_DIR
-        value: /data
-    disk:
-      name: africa-flights-data
-      mountPath: /data
-      sizeGB: 1
+        value: .
