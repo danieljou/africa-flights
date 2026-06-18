@@ -94,6 +94,7 @@ body {
 }
 .pulse-dot.on { background: var(--blue-l); animation: pulse 2s ease-in-out infinite; }
 @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(.85)} }
+@keyframes spin { to { transform: rotate(360deg); } }
 
 /* ── LAYOUT ── */
 .shell { display: flex; min-height: calc(100vh - 56px); position: relative; }
@@ -364,6 +365,60 @@ body {
 .empty-icon { margin-bottom: 12px; opacity: .35; }
 .empty-text { font-size: 14px; }
 
+/* ── ALERT CARDS ── */
+.alert-card {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius); margin-bottom: 10px;
+  overflow: hidden; transition: box-shadow .15s;
+}
+.alert-card:hover { box-shadow: 0 2px 12px rgba(0,0,0,.08); }
+.alert-card-top {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 14px; flex-wrap: wrap;
+}
+.alert-drop-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: var(--green-d); color: var(--green);
+  font-weight: 700; font-size: 13px; border-radius: 6px;
+  padding: 4px 10px; white-space: nowrap; flex-shrink: 0;
+}
+.alert-prices {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.alert-old-price { font-size: 13px; color: var(--text3); text-decoration: line-through; }
+.alert-new-price { font-size: 16px; font-weight: 800; color: var(--green); }
+.alert-route { font-size: 13px; font-weight: 600; color: var(--text); }
+.alert-meta { font-size: 12px; color: var(--text2); }
+.alert-card-bottom {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 14px; background: var(--bg3); border-top: 1px solid var(--border);
+  flex-wrap: wrap; gap: 8px;
+}
+.alert-card.sent { opacity: .55; }
+.alert-card.sent .alert-card-bottom { background: var(--green-d); }
+.alert-hist-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; border-radius: var(--radius);
+  background: var(--bg2); border: 1px solid var(--border);
+  margin-bottom: 6px; font-size: 12px; flex-wrap: wrap;
+}
+
+/* ── PAGINATION ── */
+.page-btn { min-width:30px;height:30px;padding:0 8px;border:1px solid var(--border2);border-radius:6px;background:var(--bg2);color:var(--text2);font-size:12px;cursor:pointer;transition:background .15s; }
+.page-btn:hover { background:var(--bg3);color:var(--text); }
+.page-btn.active { background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600; }
+.page-btn:disabled { opacity:.4;cursor:default; }
+
+/* ── TELEGRAM CARDS ── */
+.tg-card { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 8px; }
+.tg-card-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tg-card-name { font-size: 13px; font-weight: 600; color: var(--text); }
+.tg-card-meta { font-size: 11px; color: var(--muted); margin-top: 4px; font-family: var(--mono); }
+.btn-icon-sm { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 1px solid var(--border2); border-radius: 6px; background: var(--bg2); color: var(--text2); cursor: pointer; transition: background .15s; }
+.btn-icon-sm:hover { background: var(--bg3); color: var(--text); }
+.btn-icon-danger { border-color: #fca5a5; color: #ef4444; }
+.btn-icon-danger:hover { background: #fef2f2; }
+
 /* ── MODAL ── */
 .modal-overlay {
   display: none; position: fixed; inset: 0;
@@ -483,13 +538,57 @@ body {
     <div class="fgroup"><label class="flabel">Mot de passe app</label><input class="finput" id="cfgEmailPass" type="password" value="{{ cfg.email.password }}"></div>
     <div class="fgroup"><label class="flabel">Destinataire</label><input class="finput" id="cfgEmailRecip" value="{{ cfg.email.recipient }}" placeholder="dest@gmail.com"></div>
   </div>
-  <div class="toggle-row" style="margin-top:6px">
-    <span class="toggle-label">Telegram</span>
-    <label class="toggle"><input type="checkbox" id="tgOn" {% if cfg.telegram.enabled %}checked{% endif %} onchange="toggleSection('tgFields',this.checked)"><span class="tslider"></span></label>
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;margin-bottom:8px">
+    <span class="toggle-label" style="font-weight:600">Telegram</span>
+    <button class="btn btn-primary" style="padding:4px 10px;font-size:12px" onclick="openAddTelegramModal()">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      Ajouter
+    </button>
   </div>
-  <div id="tgFields" style="opacity:{% if cfg.telegram.enabled %}1{% else %}0.4{% endif %};pointer-events:{% if cfg.telegram.enabled %}auto{% else %}none{% endif %};transition:opacity .2s">
-    <div class="fgroup"><label class="flabel">Bot Token</label><input class="finput" id="cfgTgToken" value="{{ cfg.telegram.bot_token }}" placeholder="123:ABC..."></div>
-    <div class="fgroup"><label class="flabel">Chat ID</label><input class="finput" id="cfgTgChat" value="{{ cfg.telegram.chat_id }}"></div>
+  <div id="tgTargetsList">
+    {% for t in cfg.telegram_targets %}
+    <div class="tg-card" id="tg-{{ t.id }}" data-id="{{ t.id }}">
+      <div class="tg-card-header">
+        <span class="tg-card-name">{{ t.name }}</span>
+        <div style="display:flex;gap:6px;align-items:center">
+          <label class="toggle" title="Activer/désactiver">
+            <input type="checkbox" {% if t.enabled %}checked{% endif %} onchange="toggleTelegramTarget('{{ t.id }}', this.checked)">
+            <span class="tslider"></span>
+          </label>
+          <button class="btn-icon-sm" title="Tester" onclick="testTelegramTarget('{{ t.id }}')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polygon points="5,3 19,12 5,21"/></svg>
+          </button>
+          <button class="btn-icon-sm btn-icon-danger" title="Supprimer" onclick="deleteTelegramTarget('{{ t.id }}')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="3,6 5,6 21,6"/><path d="M19,6l-1,14H6L5,6"/><path d="M10,11v6M14,11v6"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="tg-card-meta">Chat ID : {{ t.chat_id }}</div>
+    </div>
+    {% else %}
+    <p id="tgEmpty" style="color:var(--muted);font-size:13px;text-align:center;padding:12px 0">Aucune config Telegram</p>
+    {% endfor %}
+  </div>
+
+  <!-- Modal ajout Telegram -->
+  <div id="addTgModal" class="modal-overlay" onclick="if(event.target===this)closeAddTelegramModal()">
+    <div class="modal-box" style="max-width:380px">
+      <div class="modal-header">
+        <span class="modal-title">Nouvelle config Telegram</span>
+        <button class="modal-close" onclick="closeAddTelegramModal()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div style="padding:16px;display:flex;flex-direction:column;gap:12px">
+        <div class="fgroup"><label class="flabel">Nom</label><input class="finput" id="newTgName" placeholder="Ex: Groupe famille" /></div>
+        <div class="fgroup"><label class="flabel">Bot Token</label><input class="finput" id="newTgToken" placeholder="123456:ABCdef..." /></div>
+        <div class="fgroup"><label class="flabel">Chat ID</label><input class="finput" id="newTgChat" placeholder="-100123456789" /></div>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-primary btn-full" onclick="addTelegramTarget()">Ajouter</button>
+          <button class="btn btn-full" style="background:var(--bg3)" onclick="closeAddTelegramModal()">Annuler</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <hr class="div">
@@ -530,6 +629,11 @@ body {
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6 6 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
       Surveillances
     </div>
+    <div class="tab" onclick="switchTab('alerts')" role="tab" id="tab-btn-alerts">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+      Alertes
+      <span id="alertsBadge" style="display:none;background:var(--red);color:#fff;font-size:10px;font-weight:700;border-radius:10px;padding:1px 6px;min-width:18px;text-align:center"></span>
+    </div>
     <div class="tab" onclick="switchTab('logs')" role="tab">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="4,17 10,11 4,5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
       Console
@@ -556,7 +660,7 @@ body {
         </div>
         <select class="fselect filter-input" style="width:148px" id="filterAirline" onchange="applyFilters()">
           <option value="">Toutes compagnies</option>
-          {% for a in airlines %}{% if a.active %}<option value="{{ a.code }}">{{ a.name }}</option>{% endif %}{% endfor %}
+          {% for a in airlines %}{% if a.active %}<option value="{{ a.code }}" {% if a.code == 'ET' %}selected{% endif %}>{{ a.name }}</option>{% endif %}{% endfor %}
         </select>
         <select class="fselect filter-input" style="width:110px" id="filterStops" onchange="applyFilters()">
           <option value="">Escales</option>
@@ -570,9 +674,32 @@ body {
           <option value="business">Business</option>
           <option value="first">Premiere</option>
         </select>
-        <button class="btn btn-ghost btn-sm" onclick="loadResults()" aria-label="Rafraichir">
+        <button class="btn btn-ghost btn-sm" onclick="loadResults()" title="Rafraichir">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="23,4 23,10 17,10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>
         </button>
+        <button class="btn btn-ghost btn-sm" onclick="toggleAdvFilters()" id="btnAdvFilters" title="Filtres avancés">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="11" y1="18" x2="13" y2="18"/></svg>
+        </button>
+        <button class="btn btn-ghost btn-sm" onclick="resetFilters()" title="Réinitialiser les filtres">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <!-- Filtres avancés (masqués par défaut) -->
+      <div id="advFilters" style="display:none;padding:10px 0 4px;border-top:1px solid var(--border);margin-top:8px;display:none;flex-wrap:wrap;gap:8px;align-items:center">
+        <input class="finput filter-input" style="width:110px" id="filterDateFrom" type="date" title="Date départ (depuis)" onchange="applyFilters()">
+        <span style="font-size:11px;color:var(--text3)">→</span>
+        <input class="finput filter-input" style="width:110px" id="filterDateTo" type="date" title="Date départ (jusqu'à)" onchange="applyFilters()">
+        <input class="finput filter-input" style="width:90px" id="filterPriceMin" type="number" min="0" placeholder="Prix min $" title="Prix min USD" oninput="debounceApply()">
+        <input class="finput filter-input" style="width:90px" id="filterPriceMax" type="number" min="0" placeholder="Prix max $" title="Prix max USD" oninput="debounceApply()">
+        <input class="finput filter-input" style="width:100px" id="filterFlightNum" placeholder="N° vol (ET302)" title="Numéro de vol" oninput="debounceApply()">
+        <select class="fselect filter-input" style="width:100px" id="filterPassengers" onchange="applyFilters()">
+          <option value="">Pax</option>
+          <option value="1">1 pax</option>
+          <option value="2">2 pax</option>
+          <option value="3">3 pax</option>
+          <option value="4">4 pax</option>
+        </select>
       </div>
     </div>
     <div class="rtable-wrap">
@@ -590,6 +717,18 @@ body {
           </div></td></tr>
         </tbody>
       </table>
+    </div>
+    <div id="paginationBar" style="display:none;align-items:center;justify-content:space-between;padding:10px 14px;border-top:1px solid var(--border);flex-wrap:wrap;gap:8px">
+      <span id="paginationInfo" style="font-size:12px;color:var(--text2)"></span>
+      <div style="display:flex;align-items:center;gap:6px">
+        <select id="pageSizeSelect" class="fselect" style="padding:4px 8px;font-size:12px;width:auto" onchange="fetchResultsPage(1)">
+          <option value="10">10 / page</option>
+          <option value="25">25 / page</option>
+          <option value="50">50 / page</option>
+          <option value="100">100 / page</option>
+        </select>
+        <div id="pageButtons" style="display:flex;gap:4px"></div>
+      </div>
     </div>
   </div>
 
@@ -738,6 +877,34 @@ body {
     </div>
   </div>
 
+  <!-- TAB ALERTES -->
+  <div class="tab-pane" id="tab-alerts">
+    <div style="max-width:780px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px">
+        <div>
+          <div style="font-weight:700;font-size:15px">Baisses de prix détectées</div>
+          <div style="font-size:12px;color:var(--text2);margin-top:2px">Analysez la BD et envoyez manuellement les alertes de votre choix</div>
+        </div>
+        <button class="btn btn-primary" onclick="loadAlertPreviews()" id="btnAnalyse">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+          Analyser
+        </button>
+      </div>
+
+      <div id="alertPreviewList">
+        <div class="empty" style="padding:40px 0">
+          <div class="empty-icon"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg></div>
+          <div class="empty-text">Cliquez sur Analyser pour détecter les baisses</div>
+        </div>
+      </div>
+
+      <div id="alertHistorySection" style="display:none;margin-top:28px">
+        <div style="font-weight:600;font-size:13px;margin-bottom:10px;color:var(--text2);text-transform:uppercase;letter-spacing:.8px;font-size:10px">Historique des alertes envoyées</div>
+        <div id="alertHistoryList"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- TAB LOGS -->
   <div class="tab-pane" id="tab-logs">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
@@ -797,6 +964,7 @@ body {
 
 <div id="toast"></div>
 
+<script id="tg-data" type="application/json">{{ cfg.telegram_targets | tojson }}</script>
 <script>
 const ALL_AIRPORTS = {{ airports | tojson }};
 const ALL_AIRLINES = {{ airlines | tojson }};
@@ -910,11 +1078,12 @@ function closeModal() { document.getElementById('modal').classList.remove('open'
 document.getElementById('modal').addEventListener('click', e => { if(e.target === document.getElementById('modal')) closeModal(); });
 
 // ── RESULTATS ──
-let allResults = [];
+let _currentPage = 1;
+let _pageSize = 25;
+let _lastTotal = 0;
+
 async function loadResults() {
-  const res = await fetch('/api/results');
-  allResults = await res.json();
-  applyFilters();
+  await fetchResultsPage(1);
 }
 
 let filterAcTimers = {};
@@ -946,34 +1115,118 @@ function selectFilterAirport(code, label, hidId, inputId, dropId) {
   applyFilters();
 }
 
+let _debounceTimer = null;
+function debounceApply() {
+  clearTimeout(_debounceTimer);
+  _debounceTimer = setTimeout(() => applyFilters(), 500);
+}
+
+function toggleAdvFilters() {
+  const el = document.getElementById('advFilters');
+  const btn = document.getElementById('btnAdvFilters');
+  const open = el.style.display === 'flex';
+  el.style.display = open ? 'none' : 'flex';
+  btn.style.background = open ? '' : 'var(--blue-d)';
+  btn.style.color = open ? '' : 'var(--blue-l)';
+}
+
+function resetFilters() {
+  ['filterOrigin','filterDest','filterFlightNum','filterPriceMin','filterPriceMax'].forEach(id => {
+    const el = document.getElementById(id); if (el) el.value = '';
+  });
+  ['hidFOrigin','hidFDest'].forEach(id => {
+    const el = document.getElementById(id); if (el) el.value = '';
+  });
+  ['filterAirline','filterStops','filterCabin','filterPassengers','filterDateFrom','filterDateTo'].forEach(id => {
+    const el = document.getElementById(id); if (el) el.value = '';
+  });
+  // Remettre Ethiopian Airlines par défaut
+  const fa = document.getElementById('filterAirline');
+  if (fa) fa.value = 'ET';
+  applyFilters();
+}
+
+function _getFilterParams() {
+  return {
+    origin:        document.getElementById('hidFOrigin')?.value || '',
+    destination:   document.getElementById('hidFDest')?.value || '',
+    airline:       document.getElementById('filterAirline')?.value || '',
+    stops:         document.getElementById('filterStops')?.value || '',
+    cabin:         document.getElementById('filterCabin')?.value || '',
+    price_min:     document.getElementById('filterPriceMin')?.value || '',
+    price_max:     document.getElementById('filterPriceMax')?.value || '',
+    flight_number: document.getElementById('filterFlightNum')?.value || '',
+    passengers:    document.getElementById('filterPassengers')?.value || '',
+    date_from:     document.getElementById('filterDateFrom')?.value || '',
+    date_to:       document.getElementById('filterDateTo')?.value || '',
+  };
+}
+
 function applyFilters() {
-  const hidOrigin  = document.getElementById('hidFOrigin')?.value;
-  const hidDest    = document.getElementById('hidFDest')?.value;
-  const rawOrigin  = (document.getElementById('filterOrigin')?.value || '').toUpperCase().trim();
-  const rawDest    = (document.getElementById('filterDest')?.value || '').toUpperCase().trim();
-  const filterAirline = document.getElementById('filterAirline')?.value;
-  const filterStops   = document.getElementById('filterStops')?.value;
-  const filterCabin   = document.getElementById('filterCabin')?.value;
+  _currentPage = 1;
+  fetchResultsPage(1);
+}
 
-  function matchCodes(raw) {
-    if (!raw) return null;
-    return new Set(ALL_AIRPORTS.filter(a => a.code.includes(raw) || a.city.toUpperCase().includes(raw) || a.name.toUpperCase().includes(raw)).map(a => a.code));
+async function fetchResultsPage(page) {
+  _currentPage = page;
+  const f = _getFilterParams();
+  const ps = document.getElementById('pageSizeSelect')?.value || _pageSize;
+  _pageSize = parseInt(ps);
+
+  const params = new URLSearchParams({ page, per_page: _pageSize });
+  if (f.origin)        params.set('origin', f.origin);
+  if (f.destination)   params.set('destination', f.destination);
+  if (f.airline)       params.set('airline', f.airline);
+  if (f.stops !== '')  params.set('stops', f.stops);
+  if (f.cabin)         params.set('cabin', f.cabin);
+  if (f.price_min)     params.set('price_min', f.price_min);
+  if (f.price_max)     params.set('price_max', f.price_max);
+  if (f.flight_number) params.set('flight_number', f.flight_number);
+  if (f.passengers)    params.set('passengers', f.passengers);
+  if (f.date_from)     params.set('date_from', f.date_from);
+  if (f.date_to)       params.set('date_to', f.date_to);
+
+  const res  = await fetch(`/api/results?${params}`);
+  const data = await res.json();
+
+  _lastTotal = data.total;
+  document.getElementById('resultCount').textContent =
+    data.total ? `${data.total} résultat(s)` : '';
+
+  const bar = document.getElementById('paginationBar');
+  if (data.total_pages <= 1) {
+    bar.style.display = 'none';
+  } else {
+    bar.style.display = 'flex';
+    const start = (page - 1) * _pageSize + 1;
+    const end   = Math.min(page * _pageSize, data.total);
+    document.getElementById('paginationInfo').textContent = `${start}–${end} sur ${data.total}`;
+    _buildPageButtons(page, data.total_pages);
   }
-  const originCodes = hidOrigin ? new Set([hidOrigin]) : matchCodes(rawOrigin);
-  const destCodes   = hidDest   ? new Set([hidDest])   : matchCodes(rawDest);
 
-  let filtered = allResults;
-  if (originCodes) filtered = filtered.filter(r => originCodes.has(r.origin));
-  if (destCodes)   filtered = filtered.filter(r => destCodes.has(r.destination));
-  if (filterAirline) filtered = filtered.filter(r => r.airline_code === filterAirline);
-  if (filterStops !== '' && filterStops !== undefined) filtered = filtered.filter(r => r.stops <= parseInt(filterStops));
-  if (filterCabin)   filtered = filtered.filter(r => r.cabin_class === filterCabin);
-  renderResults(filtered);
+  renderResults(data.results);
+}
+
+function _buildPageButtons(p, totalPages) {
+  const container = document.getElementById('pageButtons');
+  const pages = [];
+  pages.push(1);
+  if (p > 3) pages.push('…');
+  for (let i = Math.max(2, p - 1); i <= Math.min(totalPages - 1, p + 1); i++) pages.push(i);
+  if (p < totalPages - 2) pages.push('…');
+  if (totalPages > 1) pages.push(totalPages);
+
+  container.innerHTML =
+    `<button class="page-btn" onclick="fetchResultsPage(${p-1})" ${p===1?'disabled':''}>&#8249;</button>` +
+    pages.map(pg => pg === '…'
+      ? `<span style="padding:0 2px;color:var(--text3);line-height:30px">…</span>`
+      : `<button class="page-btn${pg===p?' active':''}" onclick="fetchResultsPage(${pg})">${pg}</button>`
+    ).join('') +
+    `<button class="page-btn" onclick="fetchResultsPage(${p+1})" ${p===totalPages?'disabled':''}>&#8250;</button>`;
 }
 
 function renderResults(rows) {
   const tbody = document.getElementById('resultsTbody');
-  document.getElementById('resultCount').textContent = `${rows.length} resultat(s)`;
   if (!rows.length) {
     tbody.innerHTML = `<tr><td colspan="10"><div class="empty">
       <div class="empty-icon"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 00-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg></div>
@@ -1090,6 +1343,223 @@ async function refreshStatus() {
 }
 setInterval(refreshStatus, 8000);
 
+// ── ALERTES ──
+let _alertPreviews = [];
+
+async function loadAlertPreviews() {
+  const btn = document.getElementById('btnAnalyse');
+  const list = document.getElementById('alertPreviewList');
+  btn.disabled = true;
+  btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" style="animation:spin 1s linear infinite"><path d="M21 12a9 9 0 11-6.219-8.56"/></svg> Analyse...';
+  list.innerHTML = '<div style="text-align:center;padding:32px;color:var(--text2);font-size:13px">Analyse en cours...</div>';
+
+  try {
+    const res = await fetch('/api/alerts/preview');
+    _alertPreviews = await res.json();
+    renderAlertPreviews();
+
+    // Badge sur l'onglet
+    const badge = document.getElementById('alertsBadge');
+    if (_alertPreviews.length > 0) {
+      badge.textContent = _alertPreviews.length;
+      badge.style.display = 'inline-block';
+    } else {
+      badge.style.display = 'none';
+    }
+
+    // Charger l'historique
+    loadAlertHistory();
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg> Analyser';
+  }
+}
+
+function renderAlertPreviews() {
+  const list = document.getElementById('alertPreviewList');
+  if (!_alertPreviews.length) {
+    list.innerHTML = `<div class="empty" style="padding:40px 0">
+      <div class="empty-icon"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"><polyline points="20,6 9,17 4,12"/></svg></div>
+      <div class="empty-text">Aucune baisse détectée — tout est à jour</div>
+    </div>`;
+    return;
+  }
+  list.innerHTML = _alertPreviews.map((a, i) => {
+    const xafOld = Math.round(a.old_price * 600).toLocaleString('fr-FR');
+    const xafNew = Math.round(a.new_price * 600).toLocaleString('fr-FR');
+    const stopsLabel = a.stops === 0 ? 'Direct' : a.stops === 1 ? '1 escale' : `${a.stops} escales`;
+    const via = a.via ? ` via ${a.via}` : '';
+    const scanTime = a.prev_scraped_at ? a.prev_scraped_at.slice(0,16).replace('T',' ') : '—';
+    return `
+    <div class="alert-card" id="acard-${i}">
+      <div class="alert-card-top">
+        <span class="alert-drop-badge">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19,12 12,19 5,12"/></svg>
+          -${a.drop_pct}%
+        </span>
+        <div>
+          <div class="alert-route">${a.origin} → ${a.destination} &nbsp;·&nbsp; ${a.departure_date}</div>
+          <div class="alert-meta">${a.airline || a.airline_code || '—'} &nbsp;·&nbsp; ${stopsLabel}${via} &nbsp;·&nbsp; ${a.cabin_class || 'economy'}</div>
+        </div>
+        <div class="alert-prices" style="margin-left:auto">
+          <span class="alert-old-price">${a.old_price.toFixed(0)}$ <span style="font-size:10px">(${xafOld} F)</span></span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text3)" stroke-width="2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12,5 19,12 12,19"/></svg>
+          <span class="alert-new-price">${a.new_price.toFixed(0)}$ <span style="font-size:11px;font-weight:400;color:var(--green)">(${xafNew} F)</span></span>
+        </div>
+      </div>
+      <div class="alert-card-bottom">
+        <span style="font-size:11px;color:var(--text3)">Scan précédent : ${scanTime} &nbsp;·&nbsp; Économie : ${a.drop_abs.toFixed(0)}$</span>
+        <button class="btn btn-primary" style="padding:5px 14px;font-size:12px" onclick="sendAlertManual(${i}, this)">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22,2 15,22 11,13 2,9"/></svg>
+          Envoyer
+        </button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function sendAlertManual(idx, btn) {
+  const alert = _alertPreviews[idx];
+  if (!alert) return;
+  btn.disabled = true;
+  btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" style="animation:spin 1s linear infinite"><path d="M21 12a9 9 0 11-6.219-8.56"/></svg> Envoi...';
+  try {
+    const res = await fetch('/api/alerts/manual-send', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(alert)
+    });
+    const data = await res.json();
+    if (data.status === 'ok') {
+      const card = document.getElementById(`acard-${idx}`);
+      card.classList.add('sent');
+      btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><polyline points="20,6 9,17 4,12"/></svg> Envoyé';
+      btn.style.background = 'var(--green)';
+      btn.style.cursor = 'default';
+      // Mettre à jour le badge
+      const remaining = document.querySelectorAll('.alert-card:not(.sent)').length;
+      const badge = document.getElementById('alertsBadge');
+      badge.textContent = remaining;
+      if (remaining === 0) badge.style.display = 'none';
+      loadAlertHistory();
+    } else {
+      btn.disabled = false;
+      btn.innerHTML = 'Envoyer';
+      alert('Erreur : ' + (data.message || 'inconnue'));
+    }
+  } catch(e) {
+    btn.disabled = false;
+    btn.innerHTML = 'Envoyer';
+    alert('Erreur réseau');
+  }
+}
+
+async function loadAlertHistory() {
+  const res = await fetch('/api/alerts/history');
+  const rows = await res.json();
+  const section = document.getElementById('alertHistorySection');
+  const list = document.getElementById('alertHistoryList');
+  if (!rows.length) { section.style.display = 'none'; return; }
+  section.style.display = 'block';
+  list.innerHTML = rows.map(r => {
+    const type = r.alert_type === 'manual_send' ? '👤 Manuel' : '🤖 Auto';
+    const ts = r.sent_at ? r.sent_at.slice(0,16).replace('T',' ') : '—';
+    return `<div class="alert-hist-row">
+      <span style="font-weight:600;color:var(--text)">${r.origin} → ${r.destination}</span>
+      <span style="color:var(--text2)">${r.departure_date || '—'}</span>
+      <span style="color:var(--text2)">${r.airline_code || '—'}</span>
+      <span class="price-tag">${r.price_usd ? r.price_usd.toFixed(0)+'$' : '—'}</span>
+      <span style="color:var(--text3);margin-left:auto">${type}</span>
+      <span style="color:var(--text3)">${ts}</span>
+    </div>`;
+  }).join('');
+}
+
+// ── TELEGRAM TARGETS ──
+let _tgTargets = JSON.parse(document.getElementById('tg-data').textContent || '[]');
+
+function renderTgTargets() {
+  const list = document.getElementById('tgTargetsList');
+  if (!list) return;
+  if (_tgTargets.length === 0) {
+    list.innerHTML = '<p style="color:var(--muted);font-size:13px;text-align:center;padding:12px 0">Aucune config Telegram</p>';
+    return;
+  }
+  list.innerHTML = _tgTargets.map(t => `
+    <div class="tg-card" id="tg-${t.id}">
+      <div class="tg-card-header">
+        <span class="tg-card-name">${t.name}</span>
+        <div style="display:flex;gap:6px;align-items:center">
+          <label class="toggle" title="Activer/désactiver">
+            <input type="checkbox" ${t.enabled ? 'checked' : ''} onchange="toggleTelegramTarget('${t.id}', this.checked)">
+            <span class="tslider"></span>
+          </label>
+          <button class="btn-icon-sm" title="Tester" onclick="testTelegramTarget('${t.id}')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polygon points="5,3 19,12 5,21"/></svg>
+          </button>
+          <button class="btn-icon-sm btn-icon-danger" title="Supprimer" onclick="deleteTelegramTarget('${t.id}')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="3,6 5,6 21,6"/><path d="M19,6l-1,14H6L5,6"/><path d="M10,11v6M14,11v6"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="tg-card-meta">Chat ID : ${t.chat_id}</div>
+    </div>`).join('');
+}
+
+function openAddTelegramModal() {
+  document.getElementById('newTgName').value = '';
+  document.getElementById('newTgToken').value = '';
+  document.getElementById('newTgChat').value = '';
+  document.getElementById('addTgModal').classList.add('open');
+}
+function closeAddTelegramModal() {
+  document.getElementById('addTgModal').classList.remove('open');
+}
+
+async function addTelegramTarget() {
+  const name = document.getElementById('newTgName').value.trim() || 'Telegram';
+  const bot_token = document.getElementById('newTgToken').value.trim();
+  const chat_id = document.getElementById('newTgChat').value.trim();
+  if (!bot_token || !chat_id) { alert('Token et Chat ID requis'); return; }
+  const res = await fetch('/api/telegram-targets', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ name, bot_token, chat_id })
+  });
+  const data = await res.json();
+  if (data.status === 'ok') {
+    _tgTargets.push(data.target);
+    renderTgTargets();
+    closeAddTelegramModal();
+  }
+}
+
+async function toggleTelegramTarget(id, enabled) {
+  const t = _tgTargets.find(x => x.id === id);
+  if (t) t.enabled = enabled;
+  await fetch(`/api/telegram-targets/${id}`, {
+    method: 'PUT',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ enabled })
+  });
+}
+
+async function testTelegramTarget(id) {
+  const btn = document.querySelector(`#tg-${id} .btn-icon-sm`);
+  if (btn) btn.disabled = true;
+  const res = await fetch(`/api/telegram-targets/${id}/test`, { method: 'POST' });
+  const data = await res.json();
+  if (btn) btn.disabled = false;
+  alert(data.message || (data.status === 'ok' ? 'Message envoyé !' : 'Erreur'));
+}
+
+async function deleteTelegramTarget(id) {
+  if (!confirm('Supprimer cette config Telegram ?')) return;
+  await fetch(`/api/telegram-targets/${id}`, { method: 'DELETE' });
+  _tgTargets = _tgTargets.filter(t => t.id !== id);
+  renderTgTargets();
+}
+
 // ── CONFIG ──
 function toggleSection(id, on) {
   const el = document.getElementById(id);
@@ -1106,11 +1576,7 @@ async function saveConfig() {
       recipient: document.getElementById('cfgEmailRecip').value,
       smtp_host: 'smtp.gmail.com', smtp_port: 587,
     },
-    telegram: {
-      enabled: document.getElementById('tgOn').checked,
-      bot_token: document.getElementById('cfgTgToken').value,
-      chat_id: document.getElementById('cfgTgChat').value,
-    },
+    telegram_targets: _tgTargets,
   };
   const res = await fetch('/api/config', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
   const data = await res.json();

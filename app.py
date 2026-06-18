@@ -43,6 +43,7 @@ def login_required(f):
         if not session.get("logged_in"):
             return redirect(url_for("login"))
         return f(*args, **kwargs)
+
     return decorated
 
 
@@ -288,7 +289,7 @@ DEFAULT_CONFIG = {
         "smtp_host": "smtp.gmail.com",
         "smtp_port": 587,
     },
-    "telegram": {"enabled": False, "bot_token": "", "chat_id": ""},
+    "telegram_targets": [],  # [{"id":str,"name":str,"enabled":bool,"bot_token":str,"chat_id":str}]
     "default_currency": "USD",
     "scheduler_interval_hours": 6,
 }
@@ -311,7 +312,10 @@ def save_config(cfg):
 # ── HELPERS ───────────────────────────────────────────────────────
 def _dates_from(start_date: str, days: int = 90) -> list:
     base = datetime.strptime(start_date, "%Y-%m-%d")
-    return [(base + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(days)]
+    return [
+        (base + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(days)
+    ]
+
 
 def _dates_next_90() -> list:
     return _dates_from(datetime.now().strftime("%Y-%m-%d"), 90)
@@ -372,6 +376,81 @@ def scheduler_loop():
         time.sleep(30)
 
 
+def get_alert_previews():
+    """Retourne toutes les baisses de prix detectables en BD, non encore alertees."""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    previews = []
+
+    routes = conn.execute(
+        "SELECT DISTINCT origin, destination, departure_date, airline_code FROM results"
+    ).fetchall()
+
+    for route in routes:
+        origin, dest, dep_date, airline_code = route
+
+        scans = conn.execute(
+            """
+            SELECT price_usd, scraped_at, airline, departure_time, arrival_time,
+                   duration, stops, flight_number, via, cabin_class, passengers
+            FROM results
+            WHERE origin=? AND destination=? AND departure_date=? AND airline_code=?
+            ORDER BY scraped_at DESC LIMIT 2
+            """,
+            (origin, dest, dep_date, airline_code),
+        ).fetchall()
+
+        if len(scans) < 2:
+            continue
+
+        new_p, prev_p = scans[0]["price_usd"], scans[1]["price_usd"]
+        if not new_p or not prev_p or new_p >= prev_p:
+            continue
+
+        drop_abs = prev_p - new_p
+        drop_pct = drop_abs / prev_p * 100
+
+        already = conn.execute(
+            """
+            SELECT 1 FROM alerts
+            WHERE origin=? AND destination=? AND departure_date=?
+              AND airline_code=? AND price_usd=?
+              AND sent_at > datetime('now', '-24 hours')
+            """,
+            (origin, dest, dep_date, airline_code, new_p),
+        ).fetchone()
+
+        if already:
+            continue
+
+        previews.append({
+            "origin": origin,
+            "destination": dest,
+            "departure_date": dep_date,
+            "airline_code": airline_code,
+            "airline": scans[0]["airline"],
+            "new_price": new_p,
+            "old_price": prev_p,
+            "price_usd": new_p,
+            "drop_abs": round(drop_abs, 2),
+            "drop_pct": round(drop_pct, 1),
+            "departure_time": scans[0]["departure_time"],
+            "arrival_time": scans[0]["arrival_time"],
+            "duration": scans[0]["duration"],
+            "stops": scans[0]["stops"],
+            "flight_number": scans[0]["flight_number"],
+            "via": scans[0]["via"],
+            "cabin_class": scans[0]["cabin_class"],
+            "passengers": scans[0]["passengers"],
+            "scraped_at": scans[0]["scraped_at"],
+            "prev_scraped_at": scans[1]["scraped_at"],
+        })
+
+    conn.close()
+    previews.sort(key=lambda x: x["drop_pct"], reverse=True)
+    return previews
+
+
 def _check_alerts(watch, results):
     """Pour chaque vol du scan, compare avec le dernier prix connu en BD.
     Envoie une alerte si le prix a baisse, en evitant les doublons sur 24h."""
@@ -386,17 +465,23 @@ def _check_alerts(watch, results):
             continue
 
         # Dernier prix connu pour ce vol (avant le scan actuel)
-        prev = conn.execute("""
+        prev = conn.execute(
+            """
             SELECT price_usd, scraped_at
             FROM results
             WHERE origin = ? AND destination = ? AND departure_date = ?
               AND airline_code = ? AND scraped_at < ?
             ORDER BY scraped_at DESC
             LIMIT 1
-        """, (
-            r.get("origin"), r.get("destination"), r.get("departure_date"),
-            r.get("airline_code"), r.get("scraped_at"),
-        )).fetchone()
+        """,
+            (
+                r.get("origin"),
+                r.get("destination"),
+                r.get("departure_date"),
+                r.get("airline_code"),
+                r.get("scraped_at"),
+            ),
+        ).fetchone()
 
         if not prev:
             continue  # premiere fois qu'on voit ce vol, pas de comparaison
@@ -413,25 +498,31 @@ def _check_alerts(watch, results):
             continue  # baisse trop faible par rapport au seuil du watch
 
         # Anti-doublon : ne pas renvoyer si alerte deja envoyee dans les 24h pour ce meme prix
-        already = conn.execute("""
+        already = conn.execute(
+            """
             SELECT id FROM alerts
             WHERE origin = ? AND destination = ? AND departure_date = ?
               AND airline_code = ? AND price_usd = ?
               AND sent_at > datetime('now', '-24 hours')
-        """, (
-            r.get("origin"), r.get("destination"), r.get("departure_date"),
-            r.get("airline_code"), new_price,
-        )).fetchone()
+        """,
+            (
+                r.get("origin"),
+                r.get("destination"),
+                r.get("departure_date"),
+                r.get("airline_code"),
+                new_price,
+            ),
+        ).fetchone()
 
         if already:
             continue
 
         flight = {
             **r,
-            "old_price":      old_price,
-            "new_price":      new_price,
-            "drop_abs":       drop_abs,
-            "drop_pct":       drop_pct,
+            "old_price": old_price,
+            "new_price": new_price,
+            "drop_abs": drop_abs,
+            "drop_pct": drop_pct,
             "prev_scraped_at": prev[1],
         }
 
@@ -443,14 +534,21 @@ def _check_alerts(watch, results):
 
         _send_alert(flight)
 
-        conn.execute("""
+        conn.execute(
+            """
             INSERT INTO alerts
             (origin, destination, departure_date, airline_code, price_usd, alert_type, sent_at)
             VALUES (?, ?, ?, ?, ?, 'price_drop', ?)
-        """, (
-            r.get("origin"), r.get("destination"), r.get("departure_date"),
-            r.get("airline_code"), new_price, datetime.utcnow().isoformat(),
-        ))
+        """,
+            (
+                r.get("origin"),
+                r.get("destination"),
+                r.get("departure_date"),
+                r.get("airline_code"),
+                new_price,
+                datetime.utcnow().isoformat(),
+            ),
+        )
         conn.commit()
 
     conn.close()
@@ -460,33 +558,43 @@ def _send_alert(flight):
     """Envoie l'alerte Telegram + Email avec toutes les metadonnees du vol."""
     cfg = load_config()
 
-    origin      = flight.get("origin", "?")
-    dest        = flight.get("destination", "?")
-    date        = flight.get("departure_date", "?")
-    airline     = flight.get("airline", "?")
-    airline_code= flight.get("airline_code", "")
-    flight_num  = flight.get("flight_number") or ""
-    dep_time    = flight.get("departure_time") or "--:--"
-    arr_time    = flight.get("arrival_time") or "--:--"
-    duration    = flight.get("duration") or "?"
-    stops       = flight.get("stops")
-    via         = flight.get("via") or ""
-    cabin       = flight.get("cabin_class") or "?"
-    old_price   = flight.get("old_price", 0)
-    new_price   = flight.get("new_price", 0)
-    drop_abs    = flight.get("drop_abs", 0)
-    drop_pct    = flight.get("drop_pct", 0)
-    prev_scan   = (flight.get("prev_scraped_at") or "")[:16].replace("T", " ")
+    origin = flight.get("origin", "?")
+    dest = flight.get("destination", "?")
+    date = flight.get("departure_date", "?")
+    airline = flight.get("airline", "?")
+    airline_code = flight.get("airline_code", "")
+    flight_num = flight.get("flight_number") or ""
+    dep_time = flight.get("departure_time") or "--:--"
+    arr_time = flight.get("arrival_time") or "--:--"
+    duration = flight.get("duration") or "?"
+    stops = flight.get("stops")
+    via = flight.get("via") or ""
+    cabin = flight.get("cabin_class") or "?"
+    old_price = flight.get("old_price", 0)
+    new_price = flight.get("new_price", 0)
+    drop_abs = flight.get("drop_abs", 0)
+    drop_pct = flight.get("drop_pct", 0)
+    prev_scan = (flight.get("prev_scraped_at") or "")[:16].replace("T", " ")
 
-    stops_label = "Direct" if stops == 0 else f"{stops} escale(s)" if stops is not None else "?"
-    via_label   = f" via {via}" if via else ""
-    fn_label    = f" ({flight_num})" if flight_num else ""
-    xaf_old     = round(old_price * 600)
-    xaf_new     = round(new_price * 600)
+    stops_label = (
+        "Direct"
+        if stops == 0
+        else f"{stops} escale(s)" if stops is not None else "?"
+    )
+    via_label = f" via {via}" if via else ""
+    fn_label = f" ({flight_num})" if flight_num else ""
+    xaf_old = round(old_price * 600)
+    xaf_new = round(new_price * 600)
 
     # ── TELEGRAM ──
-    tcfg = cfg.get("telegram", {})
-    if tcfg.get("enabled") and tcfg.get("bot_token"):
+    tg_targets = cfg.get("telegram_targets", [])
+    if not tg_targets:
+        # backward compat : ancienne config single telegram
+        old = cfg.get("telegram", {})
+        if old.get("enabled") and old.get("bot_token"):
+            tg_targets = [{"enabled": True, "bot_token": old["bot_token"],
+                           "chat_id": old["chat_id"], "name": "Telegram"}]
+    if tg_targets:
         text = (
             f"✈️ <b>BAISSE DE PRIX DETECTEE</b>\n"
             f"━━━━━━━━━━━━━━━━━━\n"
@@ -503,16 +611,21 @@ def _send_alert(flight):
             f"━━━━━━━━━━━━━━━━━━\n"
             f"🕐 Scan precedent : {prev_scan}"
         )
-        try:
-            import requests as req
-            req.post(
-                f"https://api.telegram.org/bot{tcfg['bot_token']}/sendMessage",
-                json={"chat_id": tcfg["chat_id"], "text": text, "parse_mode": "HTML"},
-                timeout=10,
-            )
-            logger.info(f"[TELEGRAM] Alerte baisse : {origin}->{dest} {new_price:.0f}$")
-        except Exception as e:
-            logger.error(f"[TELEGRAM] Erreur : {e}")
+        import requests as req
+        for t in tg_targets:
+            if not t.get("enabled") or not t.get("bot_token"):
+                continue
+            try:
+                req.post(
+                    f"https://api.telegram.org/bot{t['bot_token']}/sendMessage",
+                    json={"chat_id": t["chat_id"], "text": text, "parse_mode": "HTML"},
+                    timeout=10,
+                )
+                logger.info(
+                    f"[TELEGRAM] Alerte -> {t.get('name', t['chat_id'])} : {origin}->{dest} {new_price:.0f}$"
+                )
+            except Exception as e:
+                logger.error(f"[TELEGRAM] Erreur {t.get('name', '')}: {e}")
 
     # ── EMAIL ──
     ecfg = cfg.get("email", {})
@@ -520,6 +633,7 @@ def _send_alert(flight):
         import smtplib
         from email.mime.text import MIMEText
         from email.mime.multipart import MIMEMultipart
+
         try:
             subject = (
                 f"[BAISSE VOL] {origin}→{dest} : "
@@ -547,8 +661,8 @@ def _send_alert(flight):
 """
             msg = MIMEMultipart("alternative")
             msg["Subject"] = subject
-            msg["From"]    = ecfg["sender"]
-            msg["To"]      = ecfg["recipient"]
+            msg["From"] = ecfg["sender"]
+            msg["To"] = ecfg["recipient"]
             msg.attach(MIMEText(body, "html", "utf-8"))
             with smtplib.SMTP(ecfg["smtp_host"], ecfg["smtp_port"]) as srv:
                 srv.starttls()
@@ -591,7 +705,6 @@ def index():
     cfg = load_config()
     stats = get_stats()
     ecfg = cfg.get("email", {})
-    tcfg = cfg.get("telegram", {})
     flat_cfg = {
         "default_currency": cfg.get("default_currency", "USD"),
         "scheduler_interval_hours": cfg.get("scheduler_interval_hours", 6),
@@ -601,11 +714,7 @@ def index():
             "password": str(ecfg.get("password", "")),
             "recipient": str(ecfg.get("recipient", "")),
         },
-        "telegram": {
-            "enabled": bool(tcfg.get("enabled", False)),
-            "bot_token": str(tcfg.get("bot_token", "")),
-            "chat_id": str(tcfg.get("chat_id", "")),
-        },
+        "telegram_targets": cfg.get("telegram_targets", []),
     }
     return render_template(
         "index.html",
@@ -695,22 +804,60 @@ def api_search():
 @app.route("/api/results")
 @login_required
 def api_results():
-    origin = request.args.get("origin")
-    destination = request.args.get("destination")
-    date = request.args.get("date")
-    airline = request.args.get("airline")
+    page     = max(1, int(request.args.get("page", 1)))
+    per_page = max(10, min(100, int(request.args.get("per_page", 25))))
+    origin      = (request.args.get("origin") or "").upper().strip() or None
+    destination = (request.args.get("destination") or "").upper().strip() or None
+    airline     = (request.args.get("airline") or "").upper().strip() or None
+    cabin       = request.args.get("cabin") or None
+    flight_num  = (request.args.get("flight_number") or "").upper().strip() or None
+    date_from   = request.args.get("date_from") or None
+    date_to     = request.args.get("date_to") or None
 
-    results = get_recent_results(500)
-    if origin or destination or date or airline:
-        results = [
-            r
-            for r in results
-            if (not origin or r["origin"] == origin.upper())
-            and (not destination or r["destination"] == destination.upper())
-            and (not date or r["departure_date"] == date)
-            and (not airline or r["airline_code"] == airline.upper())
-        ]
-    return jsonify(results[:200])
+    def _int(key):
+        try: return int(request.args.get(key))
+        except (TypeError, ValueError): return None
+
+    max_stops = _int("stops")
+    price_min = _int("price_min")
+    price_max = _int("price_max")
+    passengers = _int("passengers")
+
+    conds, params = [], []
+    if origin:      conds.append("origin = ?");            params.append(origin)
+    if destination: conds.append("destination = ?");       params.append(destination)
+    if airline:     conds.append("airline_code = ?");      params.append(airline)
+    if cabin:       conds.append("cabin_class = ?");       params.append(cabin)
+    if flight_num:  conds.append("flight_number LIKE ?");  params.append(f"%{flight_num}%")
+    if max_stops is not None: conds.append("stops <= ?");  params.append(max_stops)
+    if price_min is not None: conds.append("price_usd >= ?"); params.append(price_min)
+    if price_max is not None: conds.append("price_usd <= ?"); params.append(price_max)
+    if passengers is not None: conds.append("passengers = ?"); params.append(passengers)
+    if date_from:   conds.append("departure_date >= ?");   params.append(date_from)
+    if date_to:     conds.append("departure_date <= ?");   params.append(date_to)
+
+    where = ("WHERE " + " AND ".join(conds)) if conds else ""
+    conn = sqlite3.connect(DB_PATH)
+    total = conn.execute(f"SELECT COUNT(*) FROM results {where}", params).fetchone()[0]
+    rows  = conn.execute(
+        f"""SELECT origin, destination, departure_date, airline, airline_code,
+                   price_usd, price_per_pax, departure_time, arrival_time,
+                   duration, stops, flight_number, via, cabin_class, passengers, scraped_at
+            FROM results {where}
+            ORDER BY scraped_at DESC LIMIT ? OFFSET ?""",
+        params + [per_page, (page - 1) * per_page],
+    ).fetchall()
+    conn.close()
+    keys = ["origin","destination","departure_date","airline","airline_code",
+            "price_usd","price_per_pax","departure_time","arrival_time",
+            "duration","stops","flight_number","via","cabin_class","passengers","scraped_at"]
+    return jsonify({
+        "results": [dict(zip(keys, r)) for r in rows],
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+        "total_pages": max(1, (total + per_page - 1) // per_page),
+    })
 
 
 @app.route("/api/watches", methods=["GET"])
@@ -794,6 +941,126 @@ def api_save_config():
     return jsonify({"status": "ok", "message": "Configuration sauvegardee"})
 
 
+@app.route("/api/alerts/preview")
+@login_required
+def api_alerts_preview():
+    return jsonify(get_alert_previews())
+
+
+@app.route("/api/alerts/manual-send", methods=["POST"])
+@login_required
+def api_alerts_manual_send():
+    flight = request.json or {}
+    _send_alert(flight)
+    conn = sqlite3.connect(DB_PATH)
+    conn.execute(
+        """
+        INSERT INTO alerts (origin, destination, departure_date, airline_code, price_usd, alert_type, sent_at)
+        VALUES (?, ?, ?, ?, ?, 'manual_send', ?)
+        """,
+        (
+            flight.get("origin"), flight.get("destination"), flight.get("departure_date"),
+            flight.get("airline_code"), flight.get("new_price"),
+            datetime.now().isoformat(),
+        ),
+    )
+    conn.commit()
+    conn.close()
+    return jsonify({"status": "ok"})
+
+
+@app.route("/api/alerts/history")
+@login_required
+def api_alerts_history():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute(
+        "SELECT * FROM alerts ORDER BY sent_at DESC LIMIT 100"
+    ).fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in rows])
+
+
+@app.route("/api/telegram-targets", methods=["GET"])
+@login_required
+def api_list_telegram_targets():
+    return jsonify(load_config().get("telegram_targets", []))
+
+
+@app.route("/api/telegram-targets", methods=["POST"])
+@login_required
+def api_add_telegram_target():
+    data = request.json or {}
+    cfg = load_config()
+    targets = cfg.get("telegram_targets", [])
+    target = {
+        "id": str(int(time.time() * 1000)),
+        "name": data.get("name", "Telegram"),
+        "bot_token": data.get("bot_token", ""),
+        "chat_id": data.get("chat_id", ""),
+        "enabled": True,
+    }
+    targets.append(target)
+    cfg["telegram_targets"] = targets
+    save_config(cfg)
+    return jsonify({"status": "ok", "target": target})
+
+
+@app.route("/api/telegram-targets/<tid>", methods=["PUT"])
+@login_required
+def api_update_telegram_target(tid):
+    data = request.json or {}
+    cfg = load_config()
+    for t in cfg.get("telegram_targets", []):
+        if t["id"] == tid:
+            for k, v in data.items():
+                if k != "id":
+                    t[k] = v
+            break
+    save_config(cfg)
+    return jsonify({"status": "ok"})
+
+
+@app.route("/api/telegram-targets/<tid>", methods=["DELETE"])
+@login_required
+def api_delete_telegram_target(tid):
+    cfg = load_config()
+    cfg["telegram_targets"] = [t for t in cfg.get("telegram_targets", []) if t["id"] != tid]
+    save_config(cfg)
+    return jsonify({"status": "ok"})
+
+
+@app.route("/api/telegram-targets/<tid>/test", methods=["POST"])
+@login_required
+def api_test_telegram_target(tid):
+    cfg = load_config()
+    target = next((t for t in cfg.get("telegram_targets", []) if t["id"] == tid), None)
+    if not target:
+        return jsonify({"status": "error", "message": "Cible introuvable"}), 404
+    if not target.get("bot_token") or not target.get("chat_id"):
+        return jsonify({"status": "error", "message": "Token ou Chat ID manquant"}), 400
+    try:
+        import requests as req
+        r = req.post(
+            f"https://api.telegram.org/bot{target['bot_token']}/sendMessage",
+            json={
+                "chat_id": target["chat_id"],
+                "text": (
+                    f"✅ <b>Test — Africa Flight Aggregator</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━\n"
+                    f"Config <b>{target.get('name', 'Telegram')}</b> opérationnelle !"
+                ),
+                "parse_mode": "HTML",
+            },
+            timeout=10,
+        )
+        if r.ok:
+            return jsonify({"status": "ok", "message": "Message de test envoyé !"})
+        return jsonify({"status": "error", "message": r.text}), 400
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+
 @app.route("/api/stats")
 @login_required
 def api_stats():
@@ -824,5 +1091,7 @@ init_user()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
-    logger.info(f"[OK] Africa Flight Aggregator demarre sur http://localhost:{port}")
+    logger.info(
+        f"[OK] Africa Flight Aggregator demarre sur http://localhost:{port}"
+    )
     app.run(debug=False, host="0.0.0.0", port=port, threaded=True)

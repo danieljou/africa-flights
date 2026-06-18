@@ -94,23 +94,46 @@ async def scrape_google_flights(params: SearchParams) -> list:
 
             page = await context.new_page()
 
+            async def _dismiss_consent(p):
+                """Gère la page de consentement Google (iframe ou page directe)."""
+                consent_texts = [
+                    "Accept all", "Tout accepter", "Accepter tout", "I agree",
+                    "Reject all", "Tout refuser",
+                ]
+                # Essai direct sur la page
+                for txt in consent_texts:
+                    try:
+                        await p.click(f"button:has-text('{txt}')", timeout=3000)
+                        await p.wait_for_timeout(800)
+                        return
+                    except Exception:
+                        pass
+                # Essai dans les iframes (Google met parfois le consentement dans un iframe)
+                for frame in p.frames:
+                    for txt in consent_texts:
+                        try:
+                            await frame.click(f"button:has-text('{txt}')", timeout=1500)
+                            await p.wait_for_timeout(800)
+                            return
+                        except Exception:
+                            pass
+
             # Accepter les cookies Google
-            await page.goto("https://www.google.com", wait_until="domcontentloaded", timeout=30000)
-            for btn in ["Accept all", "Tout accepter", "Accepter tout", "I agree"]:
-                try:
-                    await page.click(f"button:has-text('{btn}')", timeout=2000)
-                    await page.wait_for_timeout(500)
-                    break
-                except Exception:
-                    pass
+            await page.goto("https://consent.google.com", wait_until="domcontentloaded", timeout=30000)
+            await _dismiss_consent(page)
 
             # Naviguer vers Google Flights
             logger.info(f"[SCRAPER] Chargement Google Flights...")
             await page.goto(url, wait_until="domcontentloaded", timeout=60000)
-            await page.wait_for_timeout(7000)
+            await page.wait_for_timeout(3000)
+            # Si la page de consentement réapparaît sur Flights, la fermer
+            await _dismiss_consent(page)
+            await page.wait_for_timeout(5000)
 
-            # Screenshot de debug si besoin
-            # await page.screenshot(path=f"debug_{params.origin}_{params.destination}.png")
+            # Screenshot de debug (active si DEBUG_SCREENSHOT=1)
+            import os
+            if os.environ.get("DEBUG_SCREENSHOT") == "1":
+                await page.screenshot(path=f"debug_{params.origin}_{params.destination}_{params.departure_date}.png", full_page=True)
 
             # Extraire les resultats
             raw = await page.evaluate(_EXTRACTION_SCRIPT)
@@ -206,7 +229,7 @@ _EXTRACTION_SCRIPT = """
 
     // Fonction de parsing d'un bloc de texte
     const parseFlightText = (text) => {
-        // Detecter la compagnie
+        // Detecter la compagnie (optionnel - on garde le vol meme si inconnue)
         const airlinePatterns = [
             { pattern: /Ethiopian/i,         name: 'Ethiopian Airlines', code: 'ET'  },
             { pattern: /Camair/i,            name: 'Camair-Co',          code: 'QC'  },
@@ -227,9 +250,12 @@ _EXTRACTION_SCRIPT = """
             { pattern: /EgyptAir/i,          name: 'EgyptAir',           code: 'MS'  },
             { pattern: /South African/i,     name: 'South African Airways', code: 'SA'},
             { pattern: /TAAG/i,              name: 'TAAG Angola',        code: 'DT'  },
+            { pattern: /Lufthansa/i,         name: 'Lufthansa',          code: 'LH'  },
+            { pattern: /KLM/i,              name: 'KLM',                 code: 'KL'  },
             { pattern: /\\bET\\s?\\d{3,4}\\b/, name: 'Ethiopian Airlines', code: 'ET' },
             { pattern: /\\bQC\\s?\\d{3,4}\\b/, name: 'Camair-Co',          code: 'QC' },
             { pattern: /\\bKP\\s?\\d{3,4}\\b/, name: 'ASKY Airlines',      code: 'KP' },
+            { pattern: /\\bAF\\s?\\d{3,4}\\b/, name: 'Air France',         code: 'AF' },
         ];
 
         let airline = null;
@@ -241,13 +267,16 @@ _EXTRACTION_SCRIPT = """
                 break;
             }
         }
-        if (!airline) return null;
+        // On continue meme si la compagnie est inconnue
 
-        // Prix
-        const priceMatch = text.match(/\\$([\\d,]+)/);
+        // Prix : accepte $, €, £, ou un nombre seul suivi de la devise
+        const priceMatch = text.match(/[$€£]([\d,]+)/)
+                        || text.match(/([\d,]{3,})\s*(USD|EUR|XAF|FCFA|CFA)/i)
+                        || text.match(/\b(\d{3,6})\s*(?:USD|EUR)\b/i);
         if (!priceMatch) return null;
-        const price = parseFloat(priceMatch[1].replace(/,/g, ''));
-        if (price < 30 || price > 30000) return null;
+        const rawPrice = (priceMatch[1] || '').replace(/,/g, '');
+        const price = parseFloat(rawPrice);
+        if (isNaN(price) || price < 30 || price > 500000) return null;
 
         // Horaires
         const timePattern = /\\b(\\d{1,2}:\\d{2}\\s?(?:AM|PM))\\b/gi;
